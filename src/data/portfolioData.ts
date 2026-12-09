@@ -628,3 +628,210 @@ export const SKILL_GROUPS: SkillGroup[] = [
     ],
   },
 ];
+
+export type AudienceMode = 'recruteurs' | 'clients';
+
+export interface CollaborationOffer {
+  id: string;
+  audience: AudienceMode;
+  number: string;
+  title: string;
+  subtitle: string;
+  format: string;
+  deliverables: string[];
+  ctaLabel: string;
+  ctaSubject: string;
+}
+
+export const COLLABORATION_OFFERS: CollaborationOffer[] = [
+  {
+    id: 'rec-web-ux',
+    audience: 'recruteurs',
+    number: '01',
+    title: 'Développeur Web Front-End / Full-Stack & UX/UI',
+    subtitle: 'Intégration au sein d’une équipe produit, agence digitale ou ESN en Belgique.',
+    format: 'CDI · Mission · Hybride Liège / Wallonie',
+    deliverables: [
+      'Interfaces React, Angular & TypeScript accessibles et responsives',
+      'Composants structurés, back-end .NET / SQL et documentation claire',
+      'Sensibilité terrain : compréhension rapide des utilisateurs et contraintes métier',
+    ],
+    ctaLabel: 'Proposer un entretien',
+    ctaSubject: 'Opportunité recrutement — Développeur Web & UX/UI',
+  },
+  {
+    id: 'rec-soc',
+    audience: 'recruteurs',
+    number: '02',
+    title: 'Analyste SOC Niveau 1 / Exploitation & Sécurité IT',
+    subtitle: 'Profil immédiatement opérationnel en gestion d’incidents grâce à 7 ans de support N2.',
+    format: 'CDI · SOC / MSP · Disponibilité à convenir',
+    deliverables: [
+      'Triage SIEM (Splunk, Google Chronicle, Microsoft Sentinel) & Suricata',
+      'Encodage complet, qualification rigoureuse et escalade documentée vers N2',
+      'Solide maîtrise TCP/IP, Linux CLI, Windows 11, Entra ID et Defender',
+    ],
+    ctaLabel: 'Discuter d’un poste SOC / IT',
+    ctaSubject: 'Opportunité recrutement — Analyste SOC L1 / Exploitation IT',
+  },
+  {
+    id: 'rec-bridge',
+    audience: 'recruteurs',
+    number: '03',
+    title: 'Profil « Pont » IT, Réseaux & Outils Internes',
+    subtitle: 'Faire le lien entre équipes infrastructure, support et développement applicatif.',
+    format: 'Temps plein · Projet interne PME / Industrie',
+    deliverables: [
+      'Conception de portails internes (ticketing, rapports terrain, inventaire)',
+      'Traduction des besoins opérationnels en écrans simples et adoptés',
+      'Culture sécurité dès la conception et rédaction de procédures claires',
+    ],
+    ctaLabel: 'Échanger sur ce profil hybride',
+    ctaSubject: 'Opportunité recrutement — Profil hybride IT & Web',
+  },
+  {
+    id: 'cli-vitrine',
+    audience: 'clients',
+    number: '01',
+    title: 'Site vitrine professionnel & identité web pour PME',
+    subtitle: 'Une présence en ligne crédible, rapide et optimisée pour convertir vos prospects locaux.',
+    format: 'Forfait clé en main · Liège & Wallonie',
+    deliverables: [
+      'Design UX/UI sur mesure, lisible sur mobile et conforme aux contrastes WCAG AA',
+      'Référencement local SEO (structure propre, performances et données structurées)',
+      'Accompagnement direct sans intermédiaire et mise en ligne sécurisée',
+    ],
+    ctaLabel: 'Demander un devis site vitrine',
+    ctaSubject: 'Projet client PME — Site vitrine & identité web',
+  },
+  {
+    id: 'cli-metier',
+    audience: 'clients',
+    number: '02',
+    title: 'Application métier, portail client & reporting',
+    subtitle: 'Remplacez vos feuilles Excel et rapports papier par un outil web taillé pour votre activité.',
+    format: 'Mission freelance · Devis par jalons',
+    deliverables: [
+      'Formulaires terrain guidés, suivi d’interventions et génération de comptes rendus',
+      'Tableaux de bord clairs en React / Angular avec API .NET et base SQL',
+      'Prise en main immédiate pour vos équipes techniques ou administratives',
+    ],
+    ctaLabel: 'Discuter de mon outil métier',
+    ctaSubject: 'Projet client PME — Application métier sur mesure',
+  },
+  {
+    id: 'cli-ux-sec',
+    audience: 'clients',
+    number: '03',
+    title: 'Refonte UX/UI & audit de bonnes pratiques web',
+    subtitle: 'Modernisez une interface existante tout en renforçant sa clarté et son hygiène technique.',
+    format: 'Intervention ciblée · 1 à 3 semaines',
+    deliverables: [
+      'Audit ergonomique, parcours utilisateurs et simplification des écrans clés',
+      'Système de composants cohérent et responsive prêt pour le développement',
+      'Revue d’hygiène sécurité front-end, accès et documentation de reprise',
+    ],
+    ctaLabel: 'Planifier un diagnostic',
+    ctaSubject: 'Projet client PME — Refonte UX/UI & audit technique',
+  },
+];
+
+export interface JournalEntry {
+  id: string;
+  date: string;
+  tag: string;
+  title: string;
+  summary: string;
+  readingTime: string;
+  content: string[];
+  linkedinDraft: string;
+}
+
+export const BUILD_IN_PUBLIC_ENTRIES: JournalEntry[] = [
+  {
+    id: 'note-bastionsoc',
+    date: 'Mars 2026',
+    tag: 'bastionSOC · UX & SOC L1',
+    title: 'Concevoir une console SOC lisible en moins de 10 secondes',
+    summary:
+      'Comment 7 ans de support niveau 2 m’ont aidé à réduire le bruit visuel dans le triage d’alertes SIEM.',
+    readingTime: '2 min',
+    content: [
+      'Dans mes labs Splunk et Microsoft Sentinel, j’ai vite remarqué le même frein que j’observais en helpdesk niveau 2 : trop d’informations au même niveau hiérarchique ralentissent la première qualification.',
+      'Sur bastionSOC, j’ai volontairement séparé l’écran en trois temps stricts : sévérité + actif impacté à gauche, journal brut monospace au centre, et verdict d’escalade structuré à droite.',
+      'Résultat : l’analyste qualifie l’événement avec moins de fatigue cognitive et génère un compte rendu propre directement exploitable par le niveau 2.',
+    ],
+    linkedinDraft: `En concevant bastionSOC, j'ai réappliqué une leçon de mes 7 ans de support niveau 2 : une bonne interface d'incident ne montre pas tout, elle montre d'abord ce qui permet de décider.\n\nSur cette console SOC L1 en React/TypeScript :\n- Priorisation immédiate par sévérité et source (Suricata, Sentinel, Entra ID)\n- Lecture monospace tabulaire des journaux et IP\n- Gabarit d'escalade normalisé vers le N2\n\nAllier design UX/UI et cybersécurité, c'est rendre la vigilance plus fluide. #Cybersécurité #SOC #UXUI #React #Liège`,
+  },
+  {
+    id: 'note-cyberland',
+    date: 'Février 2026',
+    tag: 'Cyberland · Pédagogie',
+    title: 'Structurer ses labs Linux, Wireshark et SQL pour progresser vite',
+    summary:
+      'Retour sur la création de Cyberland pour transformer mes exercices Google & Microsoft en modules pratiques.',
+    readingTime: '2 min',
+    content: [
+      'Entre le certificat Google en cybersécurité (obtenu en 2026) et le parcours Microsoft Cybersecurity Analyst, les notions s’accumulent vite : requêtes KQL, filtres Wireshark, commandes Linux, règles Suricata.',
+      'Plutôt que de laisser mes notes dormir dans des fichiers dispersés, j’ai créé Cyberland : un espace web clair organisé par compétences concrètes avec suivi de progression.',
+      'Documenter publiquement ce que l’on pratique force à clarifier sa compréhension — exactement comme lorsqu’on rédige un rapport client après une intervention fibre sur le terrain.',
+    ],
+    linkedinDraft: `Apprendre la cybersécurité en restant passif ne suffit pas : j'ai transformé mes labs Google & Microsoft en une mini-plateforme web (Cyberland).\n\nObjectif : pratiquer et suivre ma progression sur TCP/IP, Wireshark, Linux CLI, SQL et les requêtes SIEM (Splunk / Sentinel).\n\nCoder ses propres outils d'apprentissage reste le meilleur moyen d'ancrer les compétences. #Cyberland #SOCL1 #DeveloppementWeb #Apprentissage`,
+  },
+  {
+    id: 'note-bridge',
+    date: 'Janvier 2026',
+    tag: 'Parcours · IFAPME Liège',
+    title: 'Pourquoi 19 ans de terrain télécom font un meilleur développeur UX/UI',
+    summary:
+      'Gérer plus de 6 interventions client par jour apprend à concevoir des interfaces sans friction.',
+    readingTime: '2 min',
+    content: [
+      'Quand on dépanne des entreprises et des particuliers sur le terrain toute la journée, on voit immédiatement où les outils numériques échouent : formulaires trop longs, messages d’erreur incompréhensibles, écrans illisibles sur mobile.',
+      'Dans ma formation Développeur Web & Designer UX/UI à l’IFAPME Liège, cette expérience terrain devient un accélérateur concret : chaque bouton, chaque champ et chaque parcours répond à un usage réel.',
+      'Que ce soit pour une PME locale ou une équipe IT, un produit réussi est un produit clair, fiable et maintenable.',
+    ],
+    linkedinDraft: `Après 19 ans en IT, support niveau 2 et interventions télécom sur le terrain, je poursuis ma spécialisation en Développement Web & UX/UI à l'IFAPME Liège.\n\nCe que le terrain apporte au code :\n- L'empathie réelle pour l'utilisateur final\n- La rigueur du diagnostic et de la documentation\n- Le réflexe sécurité et continuité de service\n\nOuvert aux échanges avec recruteurs et PME autour de Liège et en Wallonie ! #DeveloppeurWeb #UXUI #IFAPME #Liege`,
+  },
+];
+
+export interface TrustPillar {
+  label: string;
+  detail: string;
+}
+
+export const VERIFIED_TRUST_PILLARS: TrustPillar[] = [
+  {
+    label: 'Autonomie éprouvée sur le terrain',
+    detail: 'Plus de 6 interventions réseau/jour en indépendant avec rapport écrit et relation client directe.',
+  },
+  {
+    label: 'Rigueur support niveau 2 (7 ans chez T-Europe)',
+    detail: 'Qualification, priorisation, ticketing complet et escalade documentée jusqu’à résolution.',
+  },
+  {
+    label: 'Double montée en compétence 2025–2026',
+    detail: 'IFAPME Liège (Web & UX/UI), Certificat Google Cybersécurité & IA (2026), parcours Microsoft Sentinel.',
+  },
+];
+
+export interface RecommendationItem {
+  id: string;
+  author: string;
+  role: string;
+  context: string;
+  quote: string;
+}
+
+export interface SocialLinksConfig {
+  linkedinUrl: string;
+  githubUrl: string;
+  bookingUrl: string;
+}
+
+export const DEFAULT_SOCIAL_LINKS: SocialLinksConfig = {
+  linkedinUrl: '',
+  githubUrl: '',
+  bookingUrl: '',
+};
+
