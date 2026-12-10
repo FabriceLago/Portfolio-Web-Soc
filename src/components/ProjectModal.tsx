@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { X, ArrowUpRight, Copy, Check, Link2, Play, CheckSquare, Square } from 'lucide-react';
 import { ProjectItem } from '../data/portfolioData';
 import { ProjectArtwork } from './ProjectArtwork';
+import { isValidOptionalExternalUrl, sanitizeExternalUrl } from '../utils/urlSecurity';
 
 export interface ProjectLinkOverride {
   liveUrl?: string;
@@ -12,7 +13,7 @@ export interface ProjectLinkOverride {
 interface ProjectModalProps {
   project: ProjectItem | null;
   onClose: () => void;
-  onSaveLinks?: (projectId: string, links: ProjectLinkOverride) => void;
+  onSaveLinks?: (projectId: string, links: ProjectLinkOverride) => void | Promise<void>;
 }
 
 type ModalTab = 'overview' | 'demo' | 'code';
@@ -336,11 +337,13 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
   const [editingLinks, setEditingLinks] = useState(false);
   const [liveUrlDraft, setLiveUrlDraft] = useState('');
   const [repoUrlDraft, setRepoUrlDraft] = useState('');
+  const [linkError, setLinkError] = useState('');
 
   useEffect(() => {
     setActiveTab('overview');
     setCopiedCode(false);
     setEditingLinks(false);
+    setLinkError('');
     setLiveUrlDraft(project?.liveUrl ?? '');
     setRepoUrlDraft(project?.repoUrl ?? '');
   }, [project]);
@@ -369,15 +372,23 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
     }
   };
 
-  const handleSaveLinksSubmit = (e: React.FormEvent) => {
+  const handleSaveLinksSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!project || !onSaveLinks) return;
-    onSaveLinks(project.id, {
-      liveUrl: liveUrlDraft.trim() || undefined,
-      repoUrl: repoUrlDraft.trim() || undefined,
+    if (!isValidOptionalExternalUrl(liveUrlDraft) || !isValidOptionalExternalUrl(repoUrlDraft)) {
+      setLinkError('Les URLs doivent commencer par https:// ou http://.');
+      return;
+    }
+    setLinkError('');
+    await onSaveLinks(project.id, {
+      liveUrl: sanitizeExternalUrl(liveUrlDraft),
+      repoUrl: sanitizeExternalUrl(repoUrlDraft),
     });
     setEditingLinks(false);
   };
+
+  const safeLiveUrl = sanitizeExternalUrl(project?.liveUrl);
+  const safeRepoUrl = sanitizeExternalUrl(project?.repoUrl);
 
   return (
     <AnimatePresence>
@@ -503,22 +514,22 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-4 text-xs font-medium">
-                  {project.liveUrl && (
+                  {safeLiveUrl && (
                     <a
-                      href={project.liveUrl}
+                      href={safeLiveUrl}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 text-[#C7391E] hover:text-[#57261B] underline underline-offset-4 whitespace-nowrap shrink-0"
                     >
                       Ouvrir la démo
                       <ArrowUpRight className="h-3.5 w-3.5" />
                     </a>
                   )}
-                  {project.repoUrl && (
+                  {safeRepoUrl && (
                     <a
-                      href={project.repoUrl}
+                      href={safeRepoUrl}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 text-[#060302] hover:text-[#C7391E] underline underline-offset-4 whitespace-nowrap shrink-0"
                     >
                       GitHub
@@ -533,7 +544,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                     >
                       <Link2 className="h-3.5 w-3.5" />
                       <span>
-                        {project.liveUrl || project.repoUrl
+                        {safeLiveUrl || safeRepoUrl
                           ? 'Modifier les liens'
                           : 'Lier GitHub / Démo'}
                       </span>
@@ -542,7 +553,7 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                 </div>
               </div>
 
-              {/* Inline Editable Links Drawer for Project Owner */}
+              {/* Inline Editable Links Drawer for Authenticated Admin */}
               <AnimatePresence>
                 {editingLinks && (
                   <motion.form
@@ -552,6 +563,9 @@ export const ProjectModal: React.FC<ProjectModalProps> = ({
                     onSubmit={handleSaveLinksSubmit}
                     className="rounded-xl border border-[#DDD7CD] bg-[#FAF9F7] p-4 grid grid-cols-1 sm:grid-cols-12 gap-3 items-end"
                   >
+                    {linkError && (
+                      <p className="sm:col-span-12 text-xs font-medium text-[#C7391E]">{linkError}</p>
+                    )}
                     <div className="sm:col-span-5">
                       <label className="block text-[11px] font-medium text-[#464C43]">
                         URL de démo en ligne (Vercel, Netlify…)

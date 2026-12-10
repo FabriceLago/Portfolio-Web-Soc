@@ -1,12 +1,14 @@
 import React, { useRef } from 'react';
 import { motion } from 'motion/react';
 import { Camera, Coffee, MessageCircle } from 'lucide-react';
-import { PROFILE } from '../data/portfolioData';
+import { HERO_ATELIER_IMAGE, PROFILE } from '../data/portfolioData';
 import { Language } from '../i18n/translations';
 import { EASE_SWISS, Magnetic, SplitHeadline } from './MotionPrimitives';
+import { sanitizePortraitSrc } from '../utils/urlSecurity';
 
 interface AboutStorySectionProps {
   lang: Language;
+  isAdmin: boolean;
   portraitUrl: string;
   onPortraitUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onRemovePortrait: () => void;
@@ -45,6 +47,7 @@ const HUMAN_VALUES = [
 
 export const AboutStorySection: React.FC<AboutStorySectionProps> = ({
   lang,
+  isAdmin,
   portraitUrl,
   onPortraitUpload,
   onRemovePortrait,
@@ -52,6 +55,7 @@ export const AboutStorySection: React.FC<AboutStorySectionProps> = ({
 }) => {
   const isEn = lang === 'en';
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const safePortraitSrc = sanitizePortraitSrc(portraitUrl);
 
   return (
     <section
@@ -69,62 +73,92 @@ export const AboutStorySection: React.FC<AboutStorySectionProps> = ({
             className="lg:col-span-5 space-y-6"
           >
             <div className="rounded-2xl border border-[#DDD7CD] bg-[#FAF9F7] overflow-hidden">
-              <div className="relative aspect-[4/3] w-full bg-[#060302] flex flex-col items-center justify-center p-6 text-white overflow-hidden">
-                {portraitUrl ? (
+              <div className="relative aspect-[4/3] w-full bg-[#2A2320] flex flex-col justify-end p-6 text-white overflow-hidden">
+                {safePortraitSrc ? (
                   <img
-                    src={portraitUrl}
+                    src={safePortraitSrc}
                     alt={PROFILE.fullName}
+                    referrerPolicy="no-referrer"
                     className="absolute inset-0 h-full w-full object-cover"
                   />
                 ) : (
-                  <div className="relative z-10 text-center space-y-3">
-                    <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full border border-white/20 bg-white/5 font-display text-3xl font-bold tracking-tight">
-                      FL<span className="text-[#C7391E]">.</span>
+                  <>
+                    <img
+                      src={HERO_ATELIER_IMAGE}
+                      alt={
+                        isEn
+                          ? 'Fabrice Lago workspace in Liège'
+                          : 'Atelier de travail de Fabrice Lago à Liège'
+                      }
+                      referrerPolicy="no-referrer"
+                      className="absolute inset-0 h-full w-full object-cover object-center"
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-0 bg-gradient-to-t from-[#060302]/90 via-[#060302]/45 to-[#060302]/15"
+                    />
+                    <div className="relative z-10 flex items-end justify-between gap-4">
+                      <div className="space-y-1">
+                        <p className="font-display text-lg font-bold tracking-tight text-white">
+                          Fabrice Lago
+                        </p>
+                        <p className="text-xs text-[#D8D2C7] leading-relaxed max-w-[260px]">
+                          {isAdmin
+                            ? isEn
+                              ? 'Add your portrait photo here (JPEG, PNG or WebP, max 2 MB).'
+                              : 'Importez votre vraie photo portrait ici (JPEG, PNG ou WebP, 2 Mo max).'
+                            : isEn
+                              ? 'Direct point of contact · Always reachable in Liège or online.'
+                              : 'Un seul interlocuteur du premier échange jusqu’à la mise en ligne.'}
+                        </p>
+                      </div>
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/25 bg-[#060302]/70 font-display text-base font-bold tracking-tight">
+                        FL<span className="text-[#C7391E]">.</span>
+                      </div>
                     </div>
-                    <p className="text-xs text-[#D8D2C7] max-w-[230px] leading-relaxed">
-                      {isEn
-                        ? 'Add your real portrait photo here so visitors immediately recognize who they will work with.'
-                        : 'Ajoutez ici votre vraie photo pour que vos visiteurs mettent immédiatement un visage humain sur votre travail.'}
-                    </p>
-                  </div>
+                  </>
                 )}
 
-                <div className="absolute bottom-3 right-3 z-20 flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-white/95 px-3 py-1.5 text-xs font-medium text-[#060302] hover:bg-[#C7391E] hover:text-white transition-colors shadow-sm"
-                  >
-                    <Camera className="h-3.5 w-3.5" />
-                    <span>
-                      {portraitUrl
-                        ? isEn
-                          ? 'Change photo'
-                          : 'Changer la photo'
-                        : isEn
-                          ? 'Upload my photo'
-                          : 'Ajouter ma photo'}
-                    </span>
-                  </button>
-                  {portraitUrl && (
-                    <button
-                      type="button"
-                      onClick={onRemovePortrait}
-                      className="rounded-lg bg-[#060302]/80 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-[#060302] transition-colors"
-                    >
-                      {isEn ? 'Remove' : 'Retirer'}
-                    </button>
-                  )}
-                </div>
+                {isAdmin && (
+                  <>
+                    <div className="absolute bottom-3 right-3 z-20 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-white/95 px-3 py-1.5 text-xs font-medium text-[#060302] hover:bg-[#C7391E] hover:text-white transition-colors shadow-sm"
+                      >
+                        <Camera className="h-3.5 w-3.5" />
+                        <span>
+                          {safePortraitSrc
+                            ? isEn
+                              ? 'Change photo'
+                              : 'Changer la photo'
+                            : isEn
+                              ? 'Upload my photo'
+                              : 'Ajouter ma photo'}
+                        </span>
+                      </button>
+                      {safePortraitSrc && (
+                        <button
+                          type="button"
+                          onClick={onRemovePortrait}
+                          className="rounded-lg bg-[#060302]/80 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-[#060302] transition-colors"
+                        >
+                          {isEn ? 'Remove' : 'Retirer'}
+                        </button>
+                      )}
+                    </div>
 
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={onPortraitUpload}
-                  className="sr-only"
-                  aria-label={isEn ? 'Upload your portrait photo' : 'Importer votre photo portrait'}
-                />
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      onChange={onPortraitUpload}
+                      className="sr-only"
+                      aria-label={isEn ? 'Upload your portrait photo' : 'Importer votre photo portrait'}
+                    />
+                  </>
+                )}
               </div>
 
               <dl className="p-5 divide-y divide-[#E5E0D8] text-xs">
@@ -145,6 +179,14 @@ export const AboutStorySection: React.FC<AboutStorySectionProps> = ({
                   </dd>
                 </div>
               </dl>
+
+              <div className="border-t border-[#E5E0D8] bg-white px-5 py-4">
+                <p className="text-xs leading-relaxed text-[#464C43] italic">
+                  {isEn
+                    ? '“What I enjoy most in my work: seeing a stressed user finally exhale when everything runs smoothly—or when a screen simply makes sense.”'
+                    : '« Ce que je préfère dans mon métier : voir un utilisateur tendu souffler enfin quand tout refonctionne — ou quand un écran devient évident. »'}
+                </p>
+              </div>
             </div>
           </motion.div>
 
@@ -219,8 +261,42 @@ export const AboutStorySection: React.FC<AboutStorySectionProps> = ({
               )}
             </div>
 
+            {/* Handwritten Personal Sign-Off */}
+            <div className="pt-2 flex flex-wrap items-center justify-between gap-4 border-t border-[#EFECE6]">
+              <div>
+                <p className="text-xs font-medium text-[#464C43]">
+                  {isEn
+                    ? 'Looking forward to meeting you over a coffee or quick video chat,'
+                    : 'Au plaisir de faire connaissance autour d’un café ou en visio,'}
+                </p>
+                <p className="mt-0.5 text-xs text-[#6B665D]">Fabrice Lago · Flémalle-Grande, Liège</p>
+              </div>
+              <svg
+                viewBox="0 0 180 48"
+                className="h-10 w-36 text-[#060302] shrink-0"
+                role="img"
+                aria-label="Signature manuscrite Fabrice Lago"
+              >
+                <path
+                  d="M12 36 C16 18, 22 9, 32 10 C22 14, 18 24, 15 35 M12 23 C20 21, 28 20, 34 21 M36 28 C39 22, 46 22, 46 28 C46 31, 41 32, 39 29 M49 12 C48 20, 47 28, 49 31 C52 24, 59 23, 59 28 C59 32, 53 33, 50 30 M63 29 C65 24, 68 23, 71 25 C72 23, 75 23, 75 29 M79 25 C79 28, 79 31, 80 31 M80 18 L80 19 M91 25 C86 24, 84 28, 86 30 C89 32, 94 30, 96 27 C99 24, 102 24, 102 27 C99 30, 97 31, 104 30 M115 13 C112 22, 111 29, 115 31 C120 32, 126 30, 130 28 M134 28 C136 23, 142 23, 143 28 C143 31, 137 32, 135 28 M152 25 C148 24, 146 28, 148 30 C150 32, 153 30, 154 27 C154 33, 152 40, 146 42 M160 27 C163 23, 168 24, 168 28 C168 31, 162 32, 160 28"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <path
+                  d="M22 41 C65 37, 118 36, 166 39"
+                  fill="none"
+                  stroke="#C7391E"
+                  strokeWidth="1.5"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </div>
+
             {/* Warm Call-to-Conversation */}
-            <div className="pt-2 flex flex-wrap items-center gap-4">
+            <div className="pt-1 flex flex-wrap items-center gap-4">
               <Magnetic strength={0.2}>
                 <button
                   type="button"

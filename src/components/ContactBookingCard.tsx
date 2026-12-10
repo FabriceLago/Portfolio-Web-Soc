@@ -3,6 +3,8 @@ import { AnimatePresence, motion } from 'motion/react';
 import { ArrowRight, ArrowUpRight, Calendar, Download, Mail } from 'lucide-react';
 import { PROFILE } from '../data/portfolioData';
 import { EASE_SWISS, Magnetic } from './MotionPrimitives';
+import { submitContactInquiry } from '../services/apiClient';
+import { sanitizeExternalUrl } from '../utils/urlSecurity';
 
 export type ContactMode = 'message' | 'booking';
 
@@ -102,6 +104,7 @@ export const ContactBookingCard: React.FC<ContactBookingCardProps> = ({
   const [contactMessage, setContactMessage] = useState('');
   const [contactStatus, setContactStatus] = useState<'idle' | 'error' | 'sent'>('idle');
   const [contactError, setContactError] = useState('');
+  const [contactSubmitting, setContactSubmitting] = useState(false);
 
   // Booking 15 min state
   const upcomingDays = useMemo(() => getUpcomingWeekdays(), []);
@@ -112,8 +115,11 @@ export const ContactBookingCard: React.FC<ContactBookingCardProps> = ({
   const [bookingEmail, setBookingEmail] = useState('');
   const [bookingStatus, setBookingStatus] = useState<'idle' | 'error' | 'ready'>('idle');
   const [bookingError, setBookingError] = useState('');
+  const [bookingSubmitting, setBookingSubmitting] = useState(false);
 
-  const handleContactSubmit = (e: React.FormEvent) => {
+  const safeExternalBookingUrl = sanitizeExternalUrl(externalBookingUrl);
+
+  const handleContactSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!contactName.trim() || !contactEmail.trim() || !contactMessage.trim()) {
       setContactStatus('error');
@@ -127,10 +133,29 @@ export const ContactBookingCard: React.FC<ContactBookingCardProps> = ({
       return;
     }
     setContactError('');
-    setContactStatus('sent');
+    setContactSubmitting(true);
+    try {
+      await submitContactInquiry({
+        mode: 'message',
+        name: contactName.trim(),
+        email: contactEmail.trim(),
+        subject: subject.trim() || `Contact portfolio — ${contactName.trim()}`,
+        message: contactMessage.trim(),
+      });
+      setContactStatus('sent');
+    } catch (err) {
+      setContactStatus('error');
+      setContactError(
+        err instanceof Error
+          ? err.message
+          : 'Impossible de valider votre message pour le moment.'
+      );
+    } finally {
+      setContactSubmitting(false);
+    }
   };
 
-  const handleBookingSubmit = (e: React.FormEvent) => {
+  const handleBookingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!bookingName.trim() || !bookingEmail.trim()) {
       setBookingStatus('error');
@@ -144,7 +169,28 @@ export const ContactBookingCard: React.FC<ContactBookingCardProps> = ({
       return;
     }
     setBookingError('');
-    setBookingStatus('ready');
+    setBookingSubmitting(true);
+    try {
+      await submitContactInquiry({
+        mode: 'booking',
+        name: bookingName.trim(),
+        email: bookingEmail.trim(),
+        subject: subject.trim() || bookingTopic,
+        message: `Demande d’appel découverte 15 min — ${selectedDay} à ${selectedSlot}`,
+        bookingDay: selectedDay,
+        bookingSlot: selectedSlot,
+      });
+      setBookingStatus('ready');
+    } catch (err) {
+      setBookingStatus('error');
+      setBookingError(
+        err instanceof Error
+          ? err.message
+          : 'Impossible d’enregistrer votre demande de créneau.'
+      );
+    } finally {
+      setBookingSubmitting(false);
+    }
   };
 
   const selectedDayLabel =
@@ -218,11 +264,11 @@ export const ContactBookingCard: React.FC<ContactBookingCardProps> = ({
           </button>
         </div>
 
-        {externalBookingUrl && (
+        {safeExternalBookingUrl && (
           <a
-            href={externalBookingUrl}
+            href={safeExternalBookingUrl}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             className="inline-flex items-center gap-1 text-xs font-medium text-[#C7391E] hover:text-[#57261B] underline underline-offset-4 whitespace-nowrap shrink-0"
           >
             <span>Agenda en ligne</span>
@@ -242,12 +288,12 @@ export const ContactBookingCard: React.FC<ContactBookingCardProps> = ({
               transition={{ duration: 0.28, ease: EASE_SWISS }}
               className="py-4 space-y-4"
             >
-              <p className="font-mono text-xs text-[#40A84A]">Message prêt</p>
+              <p className="font-mono text-xs text-[#40A84A]">Bien reçu · Réponse directe sous 24h</p>
               <h3 className="font-display text-2xl font-bold text-[#060302]">
-                Merci {contactName}, votre message a bien été préparé.
+                Merci {contactName}, votre message est bien arrivé.
               </h3>
               <p className="text-sm leading-relaxed text-[#464C43]">
-                Envoyez-le directement via votre messagerie habituelle ou réinitialisez le formulaire.
+                Je lis chaque message personnellement et je reviens vers vous rapidement. Si vous préférez garder une trace dans votre boîte d’envoi, vous pouvez aussi l’ouvrir dans votre messagerie.
               </p>
               <div className="pt-2 flex flex-wrap items-center gap-3">
                 <Magnetic strength={0.22}>
@@ -352,7 +398,7 @@ export const ContactBookingCard: React.FC<ContactBookingCardProps> = ({
                   rows={4}
                   value={contactMessage}
                   onChange={(e) => setContactMessage(e.target.value)}
-                  placeholder="Présentez brièvement votre besoin, votre équipe ou vos coordonnées..."
+                  placeholder="Racontez-moi simplement où vous en êtes : un poste dans votre équipe, un site à imaginer ou une question rapide..."
                   className="mt-1.5 w-full rounded-lg border border-[#D8D2C7] bg-[#FAF9F7] px-3.5 py-2.5 text-sm text-[#060302] placeholder:text-[#8A8276] focus:border-[#C7391E] focus:bg-white focus:outline-none"
                 />
               </div>
@@ -362,10 +408,11 @@ export const ContactBookingCard: React.FC<ContactBookingCardProps> = ({
                 <Magnetic strength={0.22}>
                   <motion.button
                     type="submit"
+                    disabled={contactSubmitting}
                     whileTap={{ scale: 0.97 }}
-                    className="inline-flex items-center gap-2 rounded-lg bg-[#C7391E] px-6 py-2.5 text-sm font-medium text-white hover:bg-[#57261B] transition-colors duration-150 whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C7391E]"
+                    className="inline-flex items-center gap-2 rounded-lg bg-[#C7391E] px-6 py-2.5 text-sm font-medium text-white hover:bg-[#57261B] transition-colors duration-150 whitespace-nowrap shrink-0 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C7391E]"
                   >
-                    <span>Préparer le message</span>
+                    <span>{contactSubmitting ? 'Envoi sécurisé…' : 'Envoyer le message'}</span>
                     <ArrowRight className="h-4 w-4" />
                   </motion.button>
                 </Magnetic>
@@ -545,10 +592,11 @@ export const ContactBookingCard: React.FC<ContactBookingCardProps> = ({
               <Magnetic strength={0.22}>
                 <motion.button
                   type="submit"
+                  disabled={bookingSubmitting}
                   whileTap={{ scale: 0.97 }}
-                  className="inline-flex items-center gap-2 rounded-lg bg-[#C7391E] px-6 py-2.5 text-sm font-medium text-white hover:bg-[#57261B] transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#C7391E] px-6 py-2.5 text-sm font-medium text-white hover:bg-[#57261B] transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
                 >
-                  <span>Réserver ce créneau</span>
+                  <span>{bookingSubmitting ? 'Enregistrement…' : 'Réserver ce créneau'}</span>
                   <Calendar className="h-4 w-4" />
                 </motion.button>
               </Magnetic>

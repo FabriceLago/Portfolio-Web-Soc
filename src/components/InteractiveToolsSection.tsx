@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowRight,
@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { Language } from '../i18n/translations';
 import { EASE_SWISS, Magnetic, SplitHeadline } from './MotionPrimitives';
+import { VerifiedEstimateResponse, verifyEstimateServer } from '../services/apiClient';
 
 interface InteractiveToolsSectionProps {
   lang: Language;
@@ -167,6 +168,21 @@ export const InteractiveToolsSection: React.FC<InteractiveToolsSectionProps> = (
   const [projectType, setProjectType] = useState<ProjectTypeOption['id']>('vitrine');
   const [selectedAddons, setSelectedAddons] = useState<string[]>(['ux', 'seo']);
   const [pace, setPace] = useState<PaceId>('standard');
+  const [verifiedQuote, setVerifiedQuote] = useState<VerifiedEstimateResponse | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    verifyEstimateServer({ projectType, addons: selectedAddons, pace })
+      .then((res) => {
+        if (!cancelled) setVerifiedQuote(res);
+      })
+      .catch(() => {
+        if (!cancelled) setVerifiedQuote(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectType, selectedAddons, pace]);
 
   // Security & Web Audit state
   const [answers, setAnswers] = useState<Record<string, AuditAnswer>>({
@@ -458,14 +474,21 @@ export const InteractiveToolsSection: React.FC<InteractiveToolsSectionProps> = (
                   </p>
                   <div>
                     <p className="font-mono text-3xl sm:text-4xl font-bold tracking-tight tabular-nums text-white">
-                      {estimate.minEuro.toLocaleString('fr-BE')} € –{' '}
-                      {estimate.maxEuro.toLocaleString('fr-BE')} €
+                      {(verifiedQuote?.minHtva ?? estimate.minEuro).toLocaleString('fr-BE')} € –{' '}
+                      {(verifiedQuote?.maxHtva ?? estimate.maxEuro).toLocaleString('fr-BE')} €
                     </p>
                     <p className="mt-1 text-xs text-[#B4AB9D]">
                       {isEn
-                        ? `Estimated timeline: ${estimate.minWeeks} to ${estimate.maxWeeks} weeks · Excl. VAT`
-                        : `Délai estimé : ${estimate.minWeeks} à ${estimate.maxWeeks} semaines · HTVA`}
+                        ? `Estimated timeline: ${verifiedQuote?.minWeeks ?? estimate.minWeeks} to ${verifiedQuote?.maxWeeks ?? estimate.maxWeeks} weeks · Excl. VAT`
+                        : `Délai estimé : ${verifiedQuote?.minWeeks ?? estimate.minWeeks} à ${verifiedQuote?.maxWeeks ?? estimate.maxWeeks} semaines · HTVA`}
                     </p>
+                    {verifiedQuote && (
+                      <p className="mt-1.5 font-mono text-[11px] text-[#D8D2C7]">
+                        {isEn
+                          ? `Incl. 21% Belgian VAT: ${verifiedQuote.minTtc.toLocaleString('fr-BE')} € – ${verifiedQuote.maxTtc.toLocaleString('fr-BE')} € · Ref ${verifiedQuote.quoteSignature}`
+                          : `TTC (TVA 21 % BE) : ${verifiedQuote.minTtc.toLocaleString('fr-BE')} € – ${verifiedQuote.maxTtc.toLocaleString('fr-BE')} € · Réf. ${verifiedQuote.quoteSignature}`}
+                      </p>
+                    )}
                   </div>
 
                   <div className="border-t border-white/15 pt-4 space-y-2 text-xs text-[#D8D2C7]">
@@ -487,7 +510,7 @@ export const InteractiveToolsSection: React.FC<InteractiveToolsSectionProps> = (
                       type="button"
                       onClick={() =>
                         onSendToContact(
-                          `${isEn ? 'Project estimate' : 'Estimation projet'} — ${isEn ? estimate.base.labelEn : estimate.base.labelFr} (${estimate.minEuro}–${estimate.maxEuro} €)`,
+                          `${isEn ? 'Project estimate' : 'Estimation projet'} — ${isEn ? estimate.base.labelEn : estimate.base.labelFr} (${verifiedQuote?.minHtva ?? estimate.minEuro}–${verifiedQuote?.maxHtva ?? estimate.maxEuro} € HTVA${verifiedQuote ? ` · ${verifiedQuote.quoteSignature}` : ''})`,
                           '',
                           false
                         )

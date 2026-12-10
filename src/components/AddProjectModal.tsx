@@ -2,11 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { X } from 'lucide-react';
 import { ProjectCategory, ProjectItem } from '../data/portfolioData';
+import { isValidOptionalExternalUrl, sanitizeExternalUrl } from '../utils/urlSecurity';
 
 interface AddProjectModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onAdd: (project: ProjectItem) => void;
+  onAdd: (project: ProjectItem) => void | Promise<void>;
 }
 
 const CATEGORIES: Exclude<ProjectCategory, 'Tous'>[] = [
@@ -31,6 +32,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
   const [liveUrl, setLiveUrl] = useState('');
   const [repoUrl, setRepoUrl] = useState('');
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -45,23 +47,13 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
     };
   }, [isOpen, onClose]);
 
-  const isSafeUrl = (val: string): boolean => {
-    if (!val.trim()) return true;
-    try {
-      const parsed = new URL(val.trim());
-      return parsed.protocol === 'https:' || parsed.protocol === 'http:';
-    } catch {
-      return false;
-    }
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !summary.trim()) {
       setError('Veuillez renseigner au minimum le titre et la description du projet.');
       return;
     }
-    if (!isSafeUrl(liveUrl) || !isSafeUrl(repoUrl)) {
+    if (!isValidOptionalExternalUrl(liveUrl) || !isValidOptionalExternalUrl(repoUrl)) {
       setError('Les liens doivent commencer par https:// ou http://.');
       return;
     }
@@ -89,17 +81,26 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
       visualKey: 'custom',
       codeLanguage: 'TypeScript',
       codeSnippet: `export const project = {\n  title: ${JSON.stringify(title.trim())},\n  category: ${JSON.stringify(category)},\n  year: ${JSON.stringify(year.trim() || '2026')},\n  stack: ${JSON.stringify(parsedStack)}\n};`,
-      liveUrl: liveUrl.trim() || undefined,
-      repoUrl: repoUrl.trim() || undefined,
+      liveUrl: sanitizeExternalUrl(liveUrl) || undefined,
+      repoUrl: sanitizeExternalUrl(repoUrl) || undefined,
     };
 
-    onAdd(newProject);
-    setTitle('');
-    setSummary('');
-    setLiveUrl('');
-    setRepoUrl('');
+    setSaving(true);
     setError('');
-    onClose();
+    try {
+      await onAdd(newProject);
+      setTitle('');
+      setSummary('');
+      setLiveUrl('');
+      setRepoUrl('');
+      onClose();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Impossible d’enregistrer le projet.'
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -282,9 +283,10 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 text-sm font-medium text-white bg-[#C7391E] hover:bg-[#57261B] rounded-lg transition-colors whitespace-nowrap shrink-0"
+                  disabled={saving}
+                  className="px-5 py-2.5 text-sm font-medium text-white bg-[#C7391E] hover:bg-[#57261B] rounded-lg transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
                 >
-                  Enregistrer le projet
+                  {saving ? 'Enregistrement…' : 'Enregistrer le projet'}
                 </button>
               </div>
             </form>

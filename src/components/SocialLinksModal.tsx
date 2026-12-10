@@ -2,12 +2,13 @@ import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { X, Link2 } from 'lucide-react';
 import { SocialLinksConfig } from '../data/portfolioData';
+import { isValidOptionalExternalUrl, sanitizeExternalUrl } from '../utils/urlSecurity';
 
 interface SocialLinksModalProps {
   isOpen: boolean;
   links: SocialLinksConfig;
   onClose: () => void;
-  onSave: (links: SocialLinksConfig) => void;
+  onSave: (links: SocialLinksConfig) => void | Promise<void>;
 }
 
 const EASE_SWISS = [0.16, 1, 0.3, 1] as const;
@@ -21,12 +22,15 @@ export const SocialLinksModal: React.FC<SocialLinksModalProps> = ({
   const [linkedinUrl, setLinkedinUrl] = useState(links.linkedinUrl);
   const [githubUrl, setGithubUrl] = useState(links.githubUrl);
   const [bookingUrl, setBookingUrl] = useState(links.bookingUrl);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       setLinkedinUrl(links.linkedinUrl);
       setGithubUrl(links.githubUrl);
       setBookingUrl(links.bookingUrl);
+      setError('');
     }
   }, [isOpen, links]);
 
@@ -43,14 +47,32 @@ export const SocialLinksModal: React.FC<SocialLinksModalProps> = ({
     };
   }, [isOpen, onClose]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    onSave({
-      linkedinUrl: linkedinUrl.trim(),
-      githubUrl: githubUrl.trim(),
-      bookingUrl: bookingUrl.trim(),
-    });
-    onClose();
+    if (
+      !isValidOptionalExternalUrl(linkedinUrl) ||
+      !isValidOptionalExternalUrl(githubUrl) ||
+      !isValidOptionalExternalUrl(bookingUrl)
+    ) {
+      setError('Chaque lien doit commencer par https:// ou http://.');
+      return;
+    }
+    setError('');
+    setSaving(true);
+    try {
+      await onSave({
+        linkedinUrl: sanitizeExternalUrl(linkedinUrl) || '',
+        githubUrl: sanitizeExternalUrl(githubUrl) || '',
+        bookingUrl: sanitizeExternalUrl(bookingUrl) || '',
+      });
+      onClose();
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Impossible d’enregistrer les liens.'
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -95,6 +117,15 @@ export const SocialLinksModal: React.FC<SocialLinksModalProps> = ({
             </div>
 
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
+              {error && (
+                <p
+                  role="alert"
+                  className="rounded-lg border border-[#C7391E]/30 bg-[#C7391E]/10 px-3.5 py-2.5 text-xs font-medium text-[#57261B]"
+                >
+                  {error}
+                </p>
+              )}
+
               <p className="text-xs leading-relaxed text-[#464C43]">
                 Renseignez vos profils réels (LinkedIn, GitHub, Calendly ou Cal.com) : ils apparaîtront immédiatement dans la section Contact et le pied de page.
               </p>
@@ -151,9 +182,10 @@ export const SocialLinksModal: React.FC<SocialLinksModalProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="rounded-lg bg-[#C7391E] px-5 py-2 text-xs font-medium text-white hover:bg-[#57261B] transition-colors"
+                  disabled={saving}
+                  className="rounded-lg bg-[#C7391E] px-5 py-2 text-xs font-medium text-white hover:bg-[#57261B] transition-colors disabled:opacity-60"
                 >
-                  Enregistrer mes liens
+                  {saving ? 'Enregistrement…' : 'Enregistrer mes liens'}
                 </button>
               </div>
             </form>

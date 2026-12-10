@@ -18,6 +18,7 @@ import {
   Download,
   FileText,
   Link2,
+  Lock,
   Menu,
   Plus,
   Trash2,
@@ -52,6 +53,7 @@ import { BeforeAfterShowcase } from './components/BeforeAfterShowcase';
 import { CommandItem, CommandPalette } from './components/CommandPalette';
 import { ProcessAndFaqSection } from './components/ProcessAndFaqSection';
 import { AboutStorySection } from './components/AboutStorySection';
+import { AdminSecurityModal } from './components/AdminSecurityModal';
 import { Language, UI_COPY } from './i18n/translations';
 import {
   AnimatedMetricValue,
@@ -60,13 +62,24 @@ import {
   SplitHeadline,
   TiltCard,
 } from './components/MotionPrimitives';
+import {
+  AuthStatus,
+  createAdminProject,
+  createAdminRecommendation,
+  deleteAdminPortrait,
+  deleteAdminProject,
+  deleteAdminRecommendation,
+  fetchAuthStatus,
+  fetchPortfolioData,
+  saveAdminProjectLinks,
+  saveAdminSocialLinks,
+  uploadAdminPortrait,
+} from './services/apiClient';
+import { sanitizeExternalUrl, sanitizePortraitSrc } from './utils/urlSecurity';
 
-const STORAGE_KEY = 'fabrice_lago_custom_projects_v1';
-const PROJECT_LINKS_KEY = 'fabrice_lago_project_links_v1';
-const RECOMMENDATIONS_KEY = 'fabrice_lago_recommendations_v1';
-const SOCIAL_LINKS_KEY = 'fabrice_lago_social_links_v1';
 const LANGUAGE_KEY = 'fabrice_lago_lang_v1';
-const PORTRAIT_KEY = 'fabrice_lago_portrait_v1';
+const ALLOWED_PORTRAIT_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const MAX_PORTRAIT_BYTES = 2 * 1024 * 1024;
 
 const CATEGORIES: ProjectCategory[] = [
   'Tous',
@@ -76,54 +89,26 @@ const CATEGORIES: ProjectCategory[] = [
 ];
 
 const MARQUEE_PHRASE =
-  'bastionSOC · Cyberland · offres recruteurs & pme · développement web · design ux/ui · angular & .net · cybersécurité soc l1 · liège, belgique · ';
+  'fabrice lago · liège, belgique · 19 ans sur le terrain · développement web & ux/ui · cybersécurité soc l1 · interlocuteur direct · disponible pour un café ou une visio · ';
 
 export default function App() {
-  const [customProjects, setCustomProjects] = useState<ProjectItem[]>(() => {
-    try {
-      const saved = window.localStorage.getItem(STORAGE_KEY);
-      if (!saved) return [];
-      const parsed = JSON.parse(saved);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  });
-
+  const [customProjects, setCustomProjects] = useState<ProjectItem[]>([]);
   const [projectLinkOverrides, setProjectLinkOverrides] = useState<
     Record<string, ProjectLinkOverride>
-  >(() => {
-    try {
-      const saved = window.localStorage.getItem(PROJECT_LINKS_KEY);
-      if (!saved) return {};
-      const parsed = JSON.parse(saved);
-      return parsed && typeof parsed === 'object' ? parsed : {};
-    } catch {
-      return {};
-    }
-  });
+  >({});
+  const [recommendations, setRecommendations] = useState<RecommendationItem[]>([]);
+  const [socialLinks, setSocialLinks] = useState<SocialLinksConfig>(DEFAULT_SOCIAL_LINKS);
+  const [portraitUrl, setPortraitUrl] = useState<string>('');
+  const [portraitError, setPortraitError] = useState<string>('');
 
-  const [recommendations, setRecommendations] = useState<RecommendationItem[]>(() => {
-    try {
-      const saved = window.localStorage.getItem(RECOMMENDATIONS_KEY);
-      if (!saved) return [];
-      const parsed = JSON.parse(saved);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
+  const [authStatus, setAuthStatus] = useState<AuthStatus>({
+    configured: false,
+    envOverride: false,
+    authenticated: false,
+    email: null,
+    csrfToken: null,
   });
-
-  const [socialLinks, setSocialLinks] = useState<SocialLinksConfig>(() => {
-    try {
-      const saved = window.localStorage.getItem(SOCIAL_LINKS_KEY);
-      if (!saved) return DEFAULT_SOCIAL_LINKS;
-      const parsed = JSON.parse(saved);
-      return { ...DEFAULT_SOCIAL_LINKS, ...(parsed || {}) };
-    } catch {
-      return DEFAULT_SOCIAL_LINKS;
-    }
-  });
+  const isAdmin = authStatus.authenticated;
 
   const [lang, setLang] = useState<Language>(() => {
     try {
@@ -136,14 +121,6 @@ export default function App() {
 
   const copy = UI_COPY[lang];
 
-  const [portraitUrl, setPortraitUrl] = useState<string>(() => {
-    try {
-      return window.localStorage.getItem(PORTRAIT_KEY) || '';
-    } catch {
-      return '';
-    }
-  });
-
   const [activeCategory, setActiveCategory] = useState<ProjectCategory>('Tous');
   const [openServiceIndex, setOpenServiceIndex] = useState<number>(0);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
@@ -151,6 +128,7 @@ export default function App() {
   const [isCvModalOpen, setIsCvModalOpen] = useState(false);
   const [isBriefModalOpen, setIsBriefModalOpen] = useState(false);
   const [isSocialModalOpen, setIsSocialModalOpen] = useState(false);
+  const [isAdminModalOpen, setIsAdminModalOpen] = useState(false);
   const [isCmdOpen, setIsCmdOpen] = useState(false);
   const [showFloatingDock, setShowFloatingDock] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -220,29 +198,34 @@ export default function App() {
     ogUrl.setAttribute('content', url);
   }, []);
 
+  // Load persisted portfolio data and authentication state from hardened server API
   useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(customProjects));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [customProjects]);
+    let active = true;
+    fetchPortfolioData()
+      .then((data) => {
+        if (!active) return;
+        setCustomProjects(data.customProjects || []);
+        setProjectLinkOverrides(data.projectLinks || {});
+        setRecommendations(data.recommendations || []);
+        setSocialLinks({ ...DEFAULT_SOCIAL_LINKS, ...(data.socialLinks || {}) });
+        setPortraitUrl(sanitizePortraitSrc(data.portraitUrl));
+      })
+      .catch(() => {
+        // Keep static initial data if server is momentarily unavailable
+      });
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(PROJECT_LINKS_KEY, JSON.stringify(projectLinkOverrides));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [projectLinkOverrides]);
+    fetchAuthStatus()
+      .then((status) => {
+        if (active) setAuthStatus(status);
+      })
+      .catch(() => {
+        // Default unauthenticated
+      });
 
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(RECOMMENDATIONS_KEY, JSON.stringify(recommendations));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [recommendations]);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -252,26 +235,6 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [lang]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(SOCIAL_LINKS_KEY, JSON.stringify(socialLinks));
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [socialLinks]);
-
-  useEffect(() => {
-    try {
-      if (portraitUrl) {
-        window.localStorage.setItem(PORTRAIT_KEY, portraitUrl);
-      } else {
-        window.localStorage.removeItem(PORTRAIT_KEY);
-      }
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [portraitUrl]);
 
   // Global Cmd+K / Ctrl+K shortcut for Command Palette
   useEffect(() => {
@@ -323,21 +286,57 @@ export default function App() {
     return allProjects.filter((project) => project.category === activeCategory);
   }, [activeCategory, allProjects]);
 
-  const handleAddProject = (project: ProjectItem) => {
-    setCustomProjects((prev) => [project, ...prev]);
+  const handleAddProject = async (project: ProjectItem) => {
+    const saved = await createAdminProject({
+      title: project.title,
+      category: project.category,
+      year: project.year,
+      role: project.role,
+      summary: project.summary,
+      stack: project.stack,
+      liveUrl: project.liveUrl,
+      repoUrl: project.repoUrl,
+    });
+    setCustomProjects((prev) => [saved, ...prev]);
     setActiveCategory('Tous');
   };
 
-  const handleRemoveCustomProject = (id: string, e: React.MouseEvent) => {
+  const handleRemoveCustomProject = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    setCustomProjects((prev) => prev.filter((item) => item.id !== id));
+    try {
+      await deleteAdminProject(id);
+      setCustomProjects((prev) => prev.filter((item) => item.id !== id));
+    } catch {
+      // Ignore if session expired
+    }
   };
 
-  const handleSaveProjectLinks = (projectId: string, links: ProjectLinkOverride) => {
+  const handleSaveProjectLinks = async (projectId: string, links: ProjectLinkOverride) => {
+    const saved = await saveAdminProjectLinks(projectId, links);
     setProjectLinkOverrides((prev) => ({
       ...prev,
-      [projectId]: links,
+      [projectId]: saved,
     }));
+  };
+
+  const handleAddRecommendation = async (item: RecommendationItem) => {
+    const saved = await createAdminRecommendation({
+      author: item.author,
+      role: item.role,
+      context: item.context,
+      quote: item.quote,
+    });
+    setRecommendations((prev) => [saved, ...prev]);
+  };
+
+  const handleRemoveRecommendation = async (id: string) => {
+    await deleteAdminRecommendation(id);
+    setRecommendations((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  const handleSaveSocialLinks = async (links: SocialLinksConfig) => {
+    const saved = await saveAdminSocialLinks(links);
+    setSocialLinks(saved);
   };
 
   const handleSelectOfferCta = (subject: string, openBooking = false) => {
@@ -369,11 +368,21 @@ export default function App() {
 
   const handlePortraitUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !file.type.startsWith('image/')) return;
+    e.target.value = '';
+    if (!file) return;
+    if (!ALLOWED_PORTRAIT_MIME.has(file.type)) {
+      setPortraitError('Format non autorisé : utilisez JPEG, PNG ou WebP.');
+      return;
+    }
+    if (file.size > MAX_PORTRAIT_BYTES) {
+      setPortraitError('Fichier trop volumineux (maximum 2 Mo).');
+      return;
+    }
+    setPortraitError('');
     const reader = new FileReader();
     reader.onload = () => {
       const img = new Image();
-      img.onload = () => {
+      img.onload = async () => {
         const size = 320;
         const canvas = document.createElement('canvas');
         canvas.width = size;
@@ -384,14 +393,33 @@ export default function App() {
         const sx = (img.width - minSide) / 2;
         const sy = (img.height - minSide) / 2;
         ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
-        setPortraitUrl(canvas.toDataURL('image/jpeg', 0.85));
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+        try {
+          const uploadedUrl = await uploadAdminPortrait(dataUrl);
+          setPortraitUrl(sanitizePortraitSrc(`${uploadedUrl}?t=${Date.now()}`));
+        } catch (err) {
+          setPortraitError(
+            err instanceof Error ? err.message : 'Échec du téléversement du portrait.'
+          );
+        }
       };
       if (typeof reader.result === 'string') {
         img.src = reader.result;
       }
     };
     reader.readAsDataURL(file);
-    e.target.value = '';
+  };
+
+  const handleRemovePortrait = async () => {
+    try {
+      await deleteAdminPortrait();
+      setPortraitUrl('');
+      setPortraitError('');
+    } catch (err) {
+      setPortraitError(
+        err instanceof Error ? err.message : 'Impossible de supprimer le portrait.'
+      );
+    }
   };
 
   const scrollToSection = (id: string) => {
@@ -496,9 +524,23 @@ export default function App() {
         icon: 'lang',
         onSelect: () => setLang((prev) => (prev === 'fr' ? 'en' : 'fr')),
       },
+      {
+        id: 'cmd-admin',
+        group: 'Administration',
+        label: lang === 'en' ? 'Admin Panel & Security Log' : 'Espace administrateur sécurisé',
+        hint: 'Auth',
+        keywords: 'admin connexion securite messages logs',
+        icon: 'admin',
+        onSelect: () => setIsAdminModalOpen(true),
+      },
     ],
     [lang]
   );
+
+  const safeLinkedinUrl = sanitizeExternalUrl(socialLinks.linkedinUrl);
+  const safeGithubUrl = sanitizeExternalUrl(socialLinks.githubUrl);
+  const safeBookingUrl = sanitizeExternalUrl(socialLinks.bookingUrl);
+  const safePortraitSrc = sanitizePortraitSrc(portraitUrl);
 
   return (
     <MotionConfig reducedMotion="user">
@@ -768,9 +810,9 @@ export default function App() {
                 </motion.div>
               </div>
 
-              {/* Right Column: Interactive Animated Brand Guidelines Cover Plate */}
+              {/* Right Column: Warm Atelier & Interactive Identity Panel */}
               <div className="lg:col-span-6">
-                <HeroStudioPanel />
+                <HeroStudioPanel lang={lang} />
               </div>
             </div>
 
@@ -804,9 +846,10 @@ export default function App() {
           {/* Human Story & Values Spread ("À propos · L'humain derrière le code") */}
           <AboutStorySection
             lang={lang}
-            portraitUrl={portraitUrl}
+            isAdmin={isAdmin}
+            portraitUrl={safePortraitSrc}
             onPortraitUpload={handlePortraitUpload}
-            onRemovePortrait={() => setPortraitUrl('')}
+            onRemovePortrait={() => void handleRemovePortrait()}
             onBookCoffeeCall={() =>
               handleSelectOfferCta(
                 lang === 'en'
@@ -831,17 +874,18 @@ export default function App() {
                       transition={{ duration: 0.45, ease: EASE_SWISS }}
                       className="font-mono text-xs text-[#C7391E]"
                     >
-                      01. Identité & charte visuelle
+                      {copy.sections.identityTag}
                     </motion.p>
                     <SplitHeadline
+                      key={`identity-h2-${lang}`}
                       as="h2"
-                      text="Palette chromatique & architecture de design"
+                      text={copy.sections.identityTitle}
                       className="mt-2 font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#060302]"
                       style={{ textWrap: 'balance' }}
                     />
                   </div>
                   <p className="text-xs text-[#464C43]">
-                    Cliquez sur une teinte pour copier son code HEX
+                    {copy.sections.identityHint}
                   </p>
                 </div>
 
@@ -916,15 +960,16 @@ export default function App() {
               {/* Numbered Services & Expertise Guidelines Accordion */}
               <div className="pt-12 border-t border-[#E5E0D8] grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
                 <div className="lg:col-span-4">
-                  <p className="font-mono text-xs text-[#C7391E]">Principes & savoir-faire</p>
+                  <p className="font-mono text-xs text-[#C7391E]">{copy.sections.principlesTag}</p>
                   <SplitHeadline
+                    key={`principles-h3-${lang}`}
                     as="h3"
-                    text="Du design d’interface à l’infrastructure fiable"
+                    text={copy.sections.principlesTitle}
                     className="mt-2 font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#060302]"
                     style={{ textWrap: 'balance' }}
                   />
                   <p className="mt-3 text-sm leading-relaxed text-[#464C43]">
-                    Trois axes complémentaires pour concevoir, développer et sécuriser des produits web lisibles et durables.
+                    {copy.sections.principlesDesc}
                   </p>
                 </div>
 
@@ -1009,15 +1054,16 @@ export default function App() {
           <section id="projets" className="mx-auto max-w-6xl px-6 py-16 sm:py-24 scroll-mt-16">
             <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
               <div className="max-w-2xl">
-                <p className="font-mono text-xs text-[#C7391E]">02. Applications & études de cas</p>
+                <p className="font-mono text-xs text-[#C7391E]">{copy.sections.projectsTag}</p>
                 <SplitHeadline
+                  key={`projects-h2-${lang}`}
                   as="h2"
-                  text="Projets web sélectionnés"
+                  text={copy.sections.projectsTitle}
                   className="mt-2 font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#060302]"
                   style={{ textWrap: 'balance' }}
                 />
                 <p className="mt-3 text-sm sm:text-base leading-relaxed text-[#464C43]">
-                  De bastionSOC et Cyberland aux applications métier terrain : survolez une carte pour explorer le relief 3D et cliquez pour ouvrir l’étude de cas.
+                  {copy.sections.projectsDesc}
                 </p>
               </div>
 
@@ -1055,17 +1101,19 @@ export default function App() {
                   })}
                 </div>
 
-                <Magnetic strength={0.2}>
-                  <motion.button
-                    type="button"
-                    whileTap={{ scale: 0.97 }}
-                    onClick={() => setIsAddModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CEC3] bg-white px-3.5 py-2 text-xs font-medium text-[#060302] hover:border-[#C7391E] hover:text-[#C7391E] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C7391E]"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>Ajouter un projet</span>
-                  </motion.button>
-                </Magnetic>
+                {isAdmin && (
+                  <Magnetic strength={0.2}>
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.97 }}
+                      onClick={() => setIsAddModalOpen(true)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CEC3] bg-white px-3.5 py-2 text-xs font-medium text-[#060302] hover:border-[#C7391E] hover:text-[#C7391E] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C7391E]"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Ajouter un projet</span>
+                    </motion.button>
+                  </Magnetic>
+                )}
               </div>
             </div>
 
@@ -1136,10 +1184,10 @@ export default function App() {
                                 <span aria-hidden="true">·</span>
                                 <span className="font-mono tabular-nums">{project.year}</span>
                               </div>
-                              {isCustom && (
+                              {isAdmin && isCustom && (
                                 <button
                                   type="button"
-                                  onClick={(e) => handleRemoveCustomProject(project.id, e)}
+                                  onClick={(e) => void handleRemoveCustomProject(project.id, e)}
                                   aria-label={`Supprimer ${project.title}`}
                                   className="relative z-20 inline-flex items-center gap-1 text-xs text-[#8A8276] hover:text-[#C7391E] transition-colors"
                                 >
@@ -1205,11 +1253,10 @@ export default function App() {
           {/* Chapter 04: Recruiter & SME Client Offers, Build in Public Journal & Recommendations */}
           <RecruiterClientSection
             lang={lang}
+            isAdmin={isAdmin}
             recommendations={recommendations}
-            onAddRecommendation={(item) => setRecommendations((prev) => [item, ...prev])}
-            onRemoveRecommendation={(id) =>
-              setRecommendations((prev) => prev.filter((item) => item.id !== id))
-            }
+            onAddRecommendation={handleAddRecommendation}
+            onRemoveRecommendation={handleRemoveRecommendation}
             onSelectOfferCta={handleSelectOfferCta}
             onOpenRecruiterBrief={() => setIsBriefModalOpen(true)}
           />
@@ -1232,10 +1279,11 @@ export default function App() {
           <section id="parcours" className="bg-white scroll-mt-16">
             <div className="mx-auto max-w-6xl px-6 py-16 sm:py-24">
               <div className="max-w-2xl">
-                <p className="font-mono text-xs text-[#C7391E]">04. Parcours & qualifications</p>
+                <p className="font-mono text-xs text-[#C7391E]">{copy.sections.experienceTag}</p>
                 <SplitHeadline
+                  key={`exp-h2-${lang}`}
                   as="h2"
-                  text="Un socle technique forgé sur le terrain et actualisé en continu"
+                  text={copy.sections.experienceTitle}
                   className="mt-2 font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#060302]"
                   style={{ textWrap: 'balance' }}
                 />
@@ -1345,13 +1393,13 @@ export default function App() {
               >
                 <div className="max-w-2xl">
                   <p className="font-mono text-xs text-[#B4AB9D]">
-                    05. Curriculum Vitae · Document officiel PDF
+                    {copy.sections.cvTag}
                   </p>
                   <h3 className="mt-2 font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
-                    Consultez ou téléchargez mon CV complet
+                    {copy.sections.cvTitle}
                   </h3>
                   <p className="mt-2.5 text-sm leading-relaxed text-[#D8D2C7]">
-                    Retrouvez le détail de mes 19 années d’expérience IT et réseaux, mes formations IFAPME et Technofutur TIC, ainsi que mes certifications Google et Microsoft 2026.
+                    {copy.sections.cvDesc}
                   </p>
                 </div>
 
@@ -1364,7 +1412,7 @@ export default function App() {
                       className="inline-flex items-center gap-2 rounded-lg border border-white/25 bg-transparent px-5 py-3 text-sm font-medium text-white hover:bg-white hover:text-[#060302] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
                     >
                       <FileText className="h-4 w-4" />
-                      <span>Ouvrir l’aperçu</span>
+                      <span>{copy.sections.cvPreview}</span>
                     </motion.button>
                   </Magnetic>
                   <Magnetic strength={0.25}>
@@ -1375,7 +1423,7 @@ export default function App() {
                       className="inline-flex items-center gap-2 rounded-lg bg-[#C7391E] px-5 py-3 text-sm font-medium text-white hover:bg-[#57261B] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C7391E]"
                     >
                       <Download className="h-4 w-4" />
-                      <span>Télécharger le PDF</span>
+                      <span>{copy.sections.cvDownload}</span>
                     </motion.a>
                   </Magnetic>
                 </div>
@@ -1413,9 +1461,9 @@ export default function App() {
                   {/* Human Portrait Card (Upload Real Portrait or Swiss Monogram Frame) */}
                   <div className="flex items-center gap-4 rounded-xl border border-[#DDD7CD] bg-white p-3.5">
                     <div className="relative h-16 w-16 rounded-xl overflow-hidden bg-[#060302] text-white flex items-center justify-center shrink-0">
-                      {portraitUrl ? (
+                      {safePortraitSrc ? (
                         <img
-                          src={portraitUrl}
+                          src={safePortraitSrc}
                           alt={PROFILE.fullName}
                           className="h-full w-full object-cover"
                         />
@@ -1434,41 +1482,50 @@ export default function App() {
                           ? 'Direct reply · Liège, Belgium'
                           : 'Interlocuteur unique · Liège, Belgique'}
                       </p>
-                      <div className="mt-1.5 flex items-center gap-3 text-[11px] font-medium">
-                        <button
-                          type="button"
-                          onClick={() => portraitInputRef.current?.click()}
-                          className="inline-flex items-center gap-1 text-[#C7391E] hover:text-[#57261B] transition-colors"
-                        >
-                          <Camera className="h-3 w-3" />
-                          <span>
-                            {portraitUrl
-                              ? lang === 'en'
-                                ? 'Change photo'
-                                : 'Changer la photo'
-                              : lang === 'en'
-                                ? 'Add my portrait'
-                                : 'Ajouter ma photo'}
-                          </span>
-                        </button>
-                        {portraitUrl && (
-                          <button
-                            type="button"
-                            onClick={() => setPortraitUrl('')}
-                            className="text-[#6B665D] hover:text-[#060302] transition-colors"
-                          >
-                            {lang === 'en' ? 'Remove' : 'Retirer'}
-                          </button>
-                        )}
-                      </div>
-                      <input
-                        ref={portraitInputRef}
-                        type="file"
-                        accept="image/*"
-                        onChange={handlePortraitUpload}
-                        className="sr-only"
-                        aria-label="Importer votre portrait professionnel"
-                      />
+                      {portraitError && (
+                        <p role="alert" className="mt-1 text-[11px] font-medium text-[#C7391E]">
+                          {portraitError}
+                        </p>
+                      )}
+                      {isAdmin && (
+                        <>
+                          <div className="mt-1.5 flex items-center gap-3 text-[11px] font-medium">
+                            <button
+                              type="button"
+                              onClick={() => portraitInputRef.current?.click()}
+                              className="inline-flex items-center gap-1 text-[#C7391E] hover:text-[#57261B] transition-colors"
+                            >
+                              <Camera className="h-3 w-3" />
+                              <span>
+                                {safePortraitSrc
+                                  ? lang === 'en'
+                                    ? 'Change photo'
+                                    : 'Changer la photo'
+                                  : lang === 'en'
+                                    ? 'Add my portrait'
+                                    : 'Ajouter ma photo'}
+                              </span>
+                            </button>
+                            {safePortraitSrc && (
+                              <button
+                                type="button"
+                                onClick={() => void handleRemovePortrait()}
+                                className="text-[#6B665D] hover:text-[#060302] transition-colors"
+                              >
+                                {lang === 'en' ? 'Remove' : 'Retirer'}
+                              </button>
+                            )}
+                          </div>
+                          <input
+                            ref={portraitInputRef}
+                            type="file"
+                            accept="image/jpeg,image/png,image/webp"
+                            onChange={handlePortraitUpload}
+                            className="sr-only"
+                            aria-label="Importer votre portrait professionnel"
+                          />
+                        </>
+                      )}
                     </div>
                   </div>
 
@@ -1533,56 +1590,58 @@ export default function App() {
                       <div>
                         <dt className="text-xs text-[#6B665D]">Profils publics</dt>
                         <dd className="mt-1 flex flex-wrap items-center gap-4 text-xs font-medium">
-                          {socialLinks.linkedinUrl ? (
+                          {safeLinkedinUrl ? (
                             <a
-                              href={socialLinks.linkedinUrl}
+                              href={safeLinkedinUrl}
                               target="_blank"
-                              rel="noreferrer"
+                              rel="noopener noreferrer"
                               className="inline-flex items-center gap-1 text-[#060302] hover:text-[#C7391E] underline underline-offset-4"
                             >
                               <span>LinkedIn</span>
                               <ArrowUpRight className="h-3.5 w-3.5" />
                             </a>
                           ) : null}
-                          {socialLinks.githubUrl ? (
+                          {safeGithubUrl ? (
                             <a
-                              href={socialLinks.githubUrl}
+                              href={safeGithubUrl}
                               target="_blank"
-                              rel="noreferrer"
+                              rel="noopener noreferrer"
                               className="inline-flex items-center gap-1 text-[#060302] hover:text-[#C7391E] underline underline-offset-4"
                             >
                               <span>GitHub</span>
                               <ArrowUpRight className="h-3.5 w-3.5" />
                             </a>
                           ) : null}
-                          {socialLinks.bookingUrl ? (
+                          {safeBookingUrl ? (
                             <a
-                              href={socialLinks.bookingUrl}
+                              href={safeBookingUrl}
                               target="_blank"
-                              rel="noreferrer"
+                              rel="noopener noreferrer"
                               className="inline-flex items-center gap-1 text-[#C7391E] hover:text-[#57261B] underline underline-offset-4"
                             >
                               <span>Agenda en ligne</span>
                               <ArrowUpRight className="h-3.5 w-3.5" />
                             </a>
                           ) : null}
-                          {!socialLinks.linkedinUrl &&
-                            !socialLinks.githubUrl &&
-                            !socialLinks.bookingUrl && (
-                              <span className="text-[#6B665D] font-normal">
-                                Ajoutez vos liens LinkedIn, GitHub ou Calendly
-                              </span>
-                            )}
+                          {!safeLinkedinUrl && !safeGithubUrl && !safeBookingUrl && (
+                            <span className="text-[#6B665D] font-normal">
+                              {isAdmin
+                                ? 'Ajoutez vos liens LinkedIn, GitHub ou Calendly'
+                                : 'Liens transmis directement sur demande'}
+                            </span>
+                          )}
                         </dd>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => setIsSocialModalOpen(true)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CEC3] bg-white px-3 py-1.5 text-xs font-medium text-[#060302] hover:border-[#C7391E] hover:text-[#C7391E] transition-colors whitespace-nowrap shrink-0"
-                      >
-                        <Link2 className="h-3.5 w-3.5" />
-                        <span>Mes liens</span>
-                      </button>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => setIsSocialModalOpen(true)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CEC3] bg-white px-3 py-1.5 text-xs font-medium text-[#060302] hover:border-[#C7391E] hover:text-[#C7391E] transition-colors whitespace-nowrap shrink-0"
+                        >
+                          <Link2 className="h-3.5 w-3.5" />
+                          <span>Mes liens</span>
+                        </button>
+                      )}
                     </div>
                   </dl>
                 </motion.div>
@@ -1600,7 +1659,7 @@ export default function App() {
                     onModeChange={setContactMode}
                     subject={contactSubject}
                     onSubjectChange={setContactSubject}
-                    externalBookingUrl={socialLinks.bookingUrl || undefined}
+                    externalBookingUrl={safeBookingUrl}
                   />
                 </motion.div>
               </div>
@@ -1612,7 +1671,10 @@ export default function App() {
         <footer className="bg-[#060302] text-[#B4AB9D]">
           <div className="mx-auto max-w-6xl px-6 py-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs">
             <p>
-              © {new Date().getFullYear()} {PROFILE.fullName} — Liège, Belgique
+              © {new Date().getFullYear()} {PROFILE.fullName} —{' '}
+              {lang === 'en'
+                ? 'Handcrafted in Flémalle-Grande, Liège'
+                : 'Fait avec soin à Flémalle-Grande, Liège'}
             </p>
             <div className="flex flex-wrap items-center gap-6">
               <a href="#projets" className="hover:text-white transition-colors">
@@ -1627,21 +1689,21 @@ export default function App() {
               <a href="#parcours" className="hover:text-white transition-colors">
                 Parcours
               </a>
-              {socialLinks.linkedinUrl && (
+              {safeLinkedinUrl && (
                 <a
-                  href={socialLinks.linkedinUrl}
+                  href={safeLinkedinUrl}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="hover:text-white transition-colors"
                 >
                   LinkedIn
                 </a>
               )}
-              {socialLinks.githubUrl && (
+              {safeGithubUrl && (
                 <a
-                  href={socialLinks.githubUrl}
+                  href={safeGithubUrl}
                   target="_blank"
-                  rel="noreferrer"
+                  rel="noopener noreferrer"
                   className="hover:text-white transition-colors"
                 >
                   GitHub
@@ -1668,6 +1730,14 @@ export default function App() {
                 className="font-mono text-white/80 hover:text-white transition-colors"
               >
                 {lang === 'fr' ? 'EN' : 'FR'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsAdminModalOpen(true)}
+                className="inline-flex items-center gap-1 text-[#B4AB9D] hover:text-white transition-colors"
+              >
+                <Lock className="h-3 w-3" />
+                <span>{isAdmin ? 'Admin actif' : 'Espace admin'}</span>
               </button>
             </div>
           </div>
@@ -1709,10 +1779,10 @@ export default function App() {
         <ProjectModal
           project={selectedProject}
           onClose={() => setSelectedProjectId(null)}
-          onSaveLinks={handleSaveProjectLinks}
+          onSaveLinks={isAdmin ? handleSaveProjectLinks : undefined}
         />
         <AddProjectModal
-          isOpen={isAddModalOpen}
+          isOpen={isAdmin && isAddModalOpen}
           onClose={() => setIsAddModalOpen(false)}
           onAdd={handleAddProject}
         />
@@ -1726,10 +1796,16 @@ export default function App() {
           onClose={() => setIsBriefModalOpen(false)}
         />
         <SocialLinksModal
-          isOpen={isSocialModalOpen}
+          isOpen={isAdmin && isSocialModalOpen}
           links={socialLinks}
           onClose={() => setIsSocialModalOpen(false)}
-          onSave={setSocialLinks}
+          onSave={handleSaveSocialLinks}
+        />
+        <AdminSecurityModal
+          isOpen={isAdminModalOpen}
+          authStatus={authStatus}
+          onClose={() => setIsAdminModalOpen(false)}
+          onAuthChange={setAuthStatus}
         />
         <CommandPalette
           isOpen={isCmdOpen}

@@ -14,15 +14,17 @@ import { EASE_SWISS, Magnetic, SplitHeadline } from './MotionPrimitives';
 
 interface RecruiterClientSectionProps {
   lang?: Language;
+  isAdmin: boolean;
   recommendations: RecommendationItem[];
-  onAddRecommendation: (item: RecommendationItem) => void;
-  onRemoveRecommendation: (id: string) => void;
+  onAddRecommendation: (item: RecommendationItem) => void | Promise<void>;
+  onRemoveRecommendation: (id: string) => void | Promise<void>;
   onSelectOfferCta: (subject: string, openBooking?: boolean) => void;
   onOpenRecruiterBrief?: () => void;
 }
 
 export const RecruiterClientSection: React.FC<RecruiterClientSectionProps> = ({
   lang = 'fr',
+  isAdmin,
   recommendations,
   onAddRecommendation,
   onRemoveRecommendation,
@@ -40,6 +42,7 @@ export const RecruiterClientSection: React.FC<RecruiterClientSectionProps> = ({
   const [recRole, setRecRole] = useState('');
   const [recContext, setRecContext] = useState('');
   const [recQuote, setRecQuote] = useState('');
+  const [recError, setRecError] = useState('');
 
   const visibleOffers = COLLABORATION_OFFERS.filter((offer) => offer.audience === audience);
 
@@ -53,21 +56,28 @@ export const RecruiterClientSection: React.FC<RecruiterClientSectionProps> = ({
     }
   };
 
-  const handleRecommendationSubmit = (e: React.FormEvent) => {
+  const handleRecommendationSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!recAuthor.trim() || !recQuote.trim()) return;
-    onAddRecommendation({
-      id: `rec-${Date.now()}`,
-      author: recAuthor.trim(),
-      role: recRole.trim() || 'Collaborateur / Client',
-      context: recContext.trim() || 'Recommandation vérifiée',
-      quote: recQuote.trim(),
-    });
-    setRecAuthor('');
-    setRecRole('');
-    setRecContext('');
-    setRecQuote('');
-    setShowRecForm(false);
+    setRecError('');
+    try {
+      await onAddRecommendation({
+        id: `rec-${Date.now()}`,
+        author: recAuthor.trim(),
+        role: recRole.trim() || 'Collaborateur / Client',
+        context: recContext.trim() || 'Recommandation vérifiée',
+        quote: recQuote.trim(),
+      });
+      setRecAuthor('');
+      setRecRole('');
+      setRecContext('');
+      setRecQuote('');
+      setShowRecForm(false);
+    } catch (err) {
+      setRecError(
+        err instanceof Error ? err.message : 'Impossible d’enregistrer la recommandation.'
+      );
+    }
   };
 
   return (
@@ -219,17 +229,24 @@ export const RecruiterClientSection: React.FC<RecruiterClientSectionProps> = ({
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
               <div className="max-w-2xl">
                 <p className="font-mono text-xs text-[#C7391E]">
-                  Journal technique · Build in Public
+                  {isEn ? 'Notebook · Behind the scenes' : 'Carnet de bord · En coulisses'}
                 </p>
                 <SplitHeadline
+                  key={`journal-h2-${lang}`}
                   as="h2"
-                  text="Notes d’architecture, labs SOC & retours terrain"
+                  text={
+                    isEn
+                      ? 'What I’m learning and building week by week'
+                      : 'Ce que j’apprends et ce que je construis semaine après semaine'
+                  }
                   className="mt-2 font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#060302]"
                   style={{ textWrap: 'balance' }}
                 />
               </div>
               <p className="text-xs text-[#464C43] max-w-xs">
-                Chaque note peut être lue ici ou copiée en un clic au format post LinkedIn.
+                {isEn
+                  ? 'Real field lessons from my projects and labs—each note is ready to read here or share.'
+                  : 'Des retours concrets tirés de mes projets et de mes labs — sans filtre et en toute simplicité.'}
               </p>
             </div>
 
@@ -353,20 +370,22 @@ export const RecruiterClientSection: React.FC<RecruiterClientSectionProps> = ({
                     Recommandations clients &amp; collègues
                   </h3>
                 </div>
-                <Magnetic strength={0.18}>
-                  <button
-                    type="button"
-                    onClick={() => setShowRecForm((prev) => !prev)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CEC3] bg-white px-3.5 py-2 text-xs font-medium text-[#060302] hover:border-[#C7391E] hover:text-[#C7391E] transition-colors whitespace-nowrap shrink-0"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>Ajouter une recommandation</span>
-                  </button>
-                </Magnetic>
+                {isAdmin && (
+                  <Magnetic strength={0.18}>
+                    <button
+                      type="button"
+                      onClick={() => setShowRecForm((prev) => !prev)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4CEC3] bg-white px-3.5 py-2 text-xs font-medium text-[#060302] hover:border-[#C7391E] hover:text-[#C7391E] transition-colors whitespace-nowrap shrink-0"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Ajouter une recommandation</span>
+                    </button>
+                  </Magnetic>
+                )}
               </div>
 
               <AnimatePresence>
-                {showRecForm && (
+                {isAdmin && showRecForm && (
                   <motion.form
                     initial={{ opacity: 0, y: -8 }}
                     animate={{ opacity: 1, y: 0 }}
@@ -374,6 +393,14 @@ export const RecruiterClientSection: React.FC<RecruiterClientSectionProps> = ({
                     onSubmit={handleRecommendationSubmit}
                     className="rounded-xl border border-[#DDD7CD] bg-[#FAF9F7] p-5 space-y-3"
                   >
+                    {recError && (
+                      <p
+                        role="alert"
+                        className="rounded-lg border border-[#C7391E]/30 bg-[#C7391E]/10 px-3 py-2 text-xs font-medium text-[#57261B]"
+                      >
+                        {recError}
+                      </p>
+                    )}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <input
                         type="text"
@@ -428,10 +455,12 @@ export const RecruiterClientSection: React.FC<RecruiterClientSectionProps> = ({
               {recommendations.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-[#D4CEC3] bg-[#FAF9F7] p-6 space-y-2">
                   <p className="text-sm font-semibold text-[#060302]">
-                    Espace réservé à vos recommandations authentiques
+                    Recommandations vérifiées sur demande
                   </p>
                   <p className="text-xs sm:text-sm leading-relaxed text-[#464C43]">
-                    Aucun témoignage fictif n’est affiché ici. Ajoutez 2 ou 3 vraies recommandations de clients télécom, d’anciens responsables (T-Europe, Janssens Field Services) ou de formateurs IFAPME : elles sont enregistrées immédiatement sur votre portfolio.
+                    {isAdmin
+                      ? 'Aucun témoignage fictif n’est affiché ici. Ajoutez vos vraies recommandations de clients, responsables ou formateurs : elles sont enregistrées dans votre base sécurisée.'
+                      : 'Aucun témoignage fictif n’est affiché sur ce portfolio. Des références professionnelles vérifiables (support N2, terrain télécom et formations) sont communiquées directement lors d’un entretien.'}
                   </p>
                 </div>
               ) : (
@@ -451,14 +480,16 @@ export const RecruiterClientSection: React.FC<RecruiterClientSectionProps> = ({
                             {rec.role} · {rec.context}
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => onRemoveRecommendation(rec.id)}
-                          aria-label={`Supprimer la recommandation de ${rec.author}`}
-                          className="text-[#8A8276] hover:text-[#C7391E] transition-colors"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => void onRemoveRecommendation(rec.id)}
+                            aria-label={`Supprimer la recommandation de ${rec.author}`}
+                            className="text-[#8A8276] hover:text-[#C7391E] transition-colors"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </footer>
                     </blockquote>
                   ))}

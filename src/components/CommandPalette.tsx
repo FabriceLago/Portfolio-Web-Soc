@@ -7,6 +7,7 @@ import {
   Download,
   FileText,
   Globe,
+  Lock,
   Search,
   Shield,
   Terminal,
@@ -20,7 +21,7 @@ export interface CommandItem {
   label: string;
   hint?: string;
   keywords: string;
-  icon: 'nav' | 'project' | 'book' | 'copy' | 'brief' | 'cv' | 'lang';
+  icon: 'nav' | 'project' | 'book' | 'copy' | 'brief' | 'cv' | 'lang' | 'admin';
   onSelect: () => void;
 }
 
@@ -47,6 +48,8 @@ const CommandIcon: React.FC<{ type: CommandItem['icon'] }> = ({ type }) => {
       return <Download className="h-4 w-4 text-[#060302]" />;
     case 'lang':
       return <Globe className="h-4 w-4 text-[#464C43]" />;
+    case 'admin':
+      return <Lock className="h-4 w-4 text-[#C7391E]" />;
     default:
       return <Terminal className="h-4 w-4 text-[#464C43]" />;
   }

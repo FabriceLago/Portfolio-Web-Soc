@@ -5,20 +5,26 @@ import {
   useMotionValue,
   useSpring,
 } from 'motion/react';
-import { HERO_STUDIO_IMAGE } from '../data/portfolioData';
+import { HERO_ATELIER_IMAGE } from '../data/portfolioData';
+import { Language } from '../i18n/translations';
 import { EASE_SWISS } from './MotionPrimitives';
 
-type PlateMode = 'monogram' | 'studio' | 'typography';
+type PlateMode = 'atelier' | 'monogram' | 'typography';
 
-const PLATES: { id: PlateMode; label: string }[] = [
-  { id: 'monogram', label: '01. Monogramme' },
-  { id: 'studio', label: '02. Planche' },
-  { id: 'typography', label: '03. Typographie' },
-];
+interface HeroStudioPanelProps {
+  lang?: Language;
+}
 
-export const HeroStudioPanel: React.FC = () => {
-  const [activePlate, setActivePlate] = useState<PlateMode>('monogram');
+export const HeroStudioPanel: React.FC<HeroStudioPanelProps> = ({ lang = 'fr' }) => {
+  const isEn = lang === 'en';
+  const [activePlate, setActivePlate] = useState<PlateMode>('atelier');
   const [imageError, setImageError] = useState(false);
+
+  const plates: { id: PlateMode; label: string }[] = [
+    { id: 'atelier', label: isEn ? '01. My desk' : '01. L’atelier' },
+    { id: 'monogram', label: isEn ? '02. Monogram' : '02. Monogramme' },
+    { id: 'typography', label: isEn ? '03. Type' : '03. Typographie' },
+  ];
 
   const stageRef = useRef<HTMLDivElement>(null);
   const rawX = useMotionValue(0);
@@ -53,16 +59,16 @@ export const HeroStudioPanel: React.FC = () => {
     >
       {/* Top Plate Header & Switcher with Shared-Element Spring Pill */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5E0D8] px-5 py-3.5 bg-[#FAF9F7]">
-        <span className="font-mono text-[11px] text-[#464C43] tabular-nums">
-          Charte & identité · FL—2026
+        <span className="text-xs font-medium text-[#464C43]">
+          {isEn ? 'From Liège · In the workshop' : 'Depuis Liège · Dans mon atelier'}
         </span>
 
         <div
           role="tablist"
-          aria-label="Planches du cahier d’identité"
+          aria-label={isEn ? 'Portfolio visual plates' : 'Planches du portfolio'}
           className="inline-flex items-center gap-1 rounded-lg bg-[#EAE6DF] p-1"
         >
-          {PLATES.map((plate) => {
+          {plates.map((plate) => {
             const isSelected = activePlate === plate.id;
             return (
               <button
@@ -90,7 +96,7 @@ export const HeroStudioPanel: React.FC = () => {
         </div>
       </div>
 
-      {/* Main Brand Book Plate Area with Living Kinetic Motion */}
+      {/* Main Plate Area */}
       <div
         ref={stageRef}
         onMouseMove={handlePointerMove}
@@ -98,6 +104,55 @@ export const HeroStudioPanel: React.FC = () => {
         className="flex-1 flex flex-col relative overflow-hidden"
       >
         <AnimatePresence mode="wait">
+          {activePlate === 'atelier' && (
+            <motion.div
+              key="atelier"
+              initial={{ opacity: 0, scale: 1.03 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, x: -20 }}
+              transition={{ duration: 0.45, ease: EASE_SWISS }}
+              className="relative flex-1 bg-[#2A2320] overflow-hidden flex flex-col justify-end min-h-[360px]"
+            >
+              {!imageError ? (
+                <img
+                  src={HERO_ATELIER_IMAGE}
+                  alt={
+                    isEn
+                      ? 'Fabrice Lago workspace in Liège with UX sketchbook, coffee mug, laptop, and network patch cable'
+                      : 'Bureau de travail de Fabrice Lago à Liège : carnet de croquis UX, café chaud, ordinateur et câble réseau'
+                  }
+                  referrerPolicy="no-referrer"
+                  onError={() => setImageError(true)}
+                  className="absolute inset-0 h-full w-full object-cover object-center"
+                />
+              ) : (
+                <div className="absolute inset-0 bg-[#57261B]" />
+              )}
+
+              {/* Measured warm contrast scrim for readable human caption */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#060302]/90 via-[#060302]/40 to-transparent"
+              />
+
+              <div className="relative z-10 p-6 sm:p-7 text-white space-y-3">
+                <p className="text-sm sm:text-base font-medium leading-relaxed text-[#FAF9F7] max-w-md">
+                  {isEn
+                    ? '“A cup of coffee, a paper sketchbook for user flows, and a network patch cord never far away—this is where my projects come to life.”'
+                    : '« Un café chaud, un carnet pour dessiner l’écran à la main et un câble réseau jamais bien loin — c’est ici que prennent forme mes projets. »'}
+                </p>
+                <div className="pt-3 border-t border-white/20 flex flex-wrap items-center justify-between gap-2 text-xs text-[#D8D2C7]">
+                  <span>
+                    {isEn
+                      ? 'Right now: IFAPME UX/UI & Microsoft Sentinel labs'
+                      : 'En ce moment : IFAPME UX/UI & labs Microsoft Sentinel'}
+                  </span>
+                  <span className="font-mono text-white">Flémalle · Liège</span>
+                </div>
+              </div>
+            </motion.div>
+          )}
+
           {activePlate === 'monogram' && (
             <motion.div
               key="monogram"
@@ -244,33 +299,6 @@ export const HeroStudioPanel: React.FC = () => {
                   #060302 · #C7391E · #B4AB9D
                 </span>
               </div>
-            </motion.div>
-          )}
-
-          {activePlate === 'studio' && (
-            <motion.div
-              key="studio"
-              initial={{ opacity: 0, clipPath: 'inset(0% 0% 100% 0%)', scale: 1.08 }}
-              animate={{ opacity: 1, clipPath: 'inset(0% 0% 0% 0%)', scale: 1 }}
-              exit={{ opacity: 0, x: -20 }}
-              transition={{ duration: 0.55, ease: EASE_SWISS }}
-              className="relative flex-1 bg-[#B4AB9D]/20 overflow-hidden flex flex-col"
-            >
-              {!imageError ? (
-                <img
-                  src={HERO_STUDIO_IMAGE}
-                  alt="Présentation éditoriale suisse de la charte graphique et des maquettes UX/UI"
-                  referrerPolicy="no-referrer"
-                  onError={() => setImageError(true)}
-                  className="h-full w-full min-h-[340px] object-cover object-center"
-                />
-              ) : (
-                <div className="flex-1 bg-[#57261B] p-8 flex items-end text-white">
-                  <p className="font-display text-2xl font-bold">
-                    Manuel d’identité & Portfolio — Fabrice Lago
-                  </p>
-                </div>
-              )}
             </motion.div>
           )}
 
