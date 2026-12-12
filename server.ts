@@ -23,8 +23,10 @@ import {
   getClientIp,
   hashPassword,
   loadAndValidateEnv,
+  normalizeRedirectPath,
   parseAndValidateImageDataUrl,
   parseCookies,
+  sanitizeRedirectHost,
   sha256Hex,
   validateEmail,
   validateHttpUrl,
@@ -180,6 +182,16 @@ function requireAdmin(req: AuthedRequest, res: Response, next: NextFunction): vo
   next();
 }
 
+function requireTrustedOrigin(req: Request, res: Response, next: NextFunction): void {
+  const origin = req.headers.origin;
+  if (typeof origin === 'string' && !isOriginTrusted(req, origin)) {
+    logSecurityEvent('CSRF_ORIGIN_MISMATCH', 'high', getClientIp(req), req.path, `Rejected origin: ${origin}`);
+    res.status(403).json({ error: 'Origine de requête non autorisée.' });
+    return;
+  }
+  next();
+}
+
 function requireCsrf(req: AuthedRequest, res: Response, next: NextFunction): void {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
     next();
@@ -190,6 +202,13 @@ function requireCsrf(req: AuthedRequest, res: Response, next: NextFunction): voi
   if (typeof origin === 'string' && !isOriginTrusted(req, origin)) {
     logSecurityEvent('CSRF_ORIGIN_MISMATCH', 'high', getClientIp(req), req.path, `Rejected origin: ${origin}`);
     res.status(403).json({ error: 'Origine de requête non autorisée.' });
+    return;
+  }
+
+  const hasBearer = typeof req.headers.authorization === 'string' && req.headers.authorization.startsWith('Bearer ');
+  if (typeof origin !== 'string' && !hasBearer && req.headers['x-requested-with'] !== 'XMLHttpRequest') {
+    logSecurityEvent('CSRF_HEADER_MISSING', 'warning', getClientIp(req), req.path, 'Missing X-Requested-With on cookie-authenticated mutation');
+    res.status(403).json({ error: 'En-tête de protection CSRF manquant.' });
     return;
   }
 
@@ -214,12 +233,18 @@ export async function createServer() {
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
 
-  // 1. Enforce HTTPS in production (outside localhost loopback)
+  // 1. Enforce HTTPS in production (outside localhost loopback) with validated host & path
   app.use((req, res, next) => {
     const host = getRequestHost(req);
     const isLocal = host.startsWith('localhost') || host.startsWith('127.0.0.1');
     if (ENV.isProduction && !isLocal && !isRequestHttps(req)) {
-      res.redirect(301, `https://${host}${req.originalUrl}`);
+      const safeHost = sanitizeRedirectHost(host, ENV.appUrl);
+      if (!safeHost) {
+        res.status(400).json({ error: 'En-tête Host invalide.' });
+        return;
+      }
+      const safePath = normalizeRedirectPath(req.originalUrl || '/');
+      res.redirect(301, `https://${safeHost}${safePath}`);
       return;
     }
     next();
@@ -251,13 +276,29 @@ export async function createServer() {
     next();
   });
 
-  // 3. Block exposed dotfiles, DB files, server source, and source maps
+  // 3. Block exposed dotfiles, DB files, server source, source maps, and malformed/traversal URIs
   app.use((req, res, next) => {
-    const decodedPath = decodeURIComponent(req.path || '');
+    let decodedPath = '';
+    try {
+      decodedPath = decodeURIComponent(req.path || '');
+    } catch {
+      logSecurityEvent(
+        'MALFORMED_URI_PROBE',
+        'warning',
+        getClientIp(req),
+        String(req.originalUrl || '').slice(0, 120),
+        'Blocked malformed percent-encoded URI'
+      );
+      res.status(400).json({ error: 'URL invalide.' });
+      return;
+    }
+
+    const rawUrl = String(req.originalUrl || '');
     const blocked =
       /^\/(\.env|\.git|data\/|server(\.ts|\/)|package\.json|bun\.lock)/i.test(decodedPath) ||
       /\.(db|db-wal|db-shm|pem|key|map)$/i.test(decodedPath) ||
-      decodedPath.includes('..');
+      decodedPath.includes('..') ||
+      /(%2e%2e|%252e|\.\.\\)/i.test(rawUrl);
     if (blocked) {
       logSecurityEvent(
         'EXPOSED_FILE_PROBE',
@@ -309,7 +350,13 @@ export async function createServer() {
       return;
     }
 
-    const inspectTarget = `${req.originalUrl} ${
+    let decodedUrl = req.originalUrl;
+    try {
+      decodedUrl = decodeURIComponent(req.originalUrl);
+    } catch {
+      // Keep raw originalUrl if malformed
+    }
+    const inspectTarget = `${req.originalUrl} ${decodedUrl} ${
       req.path.includes('/portrait') ? '' : JSON.stringify(req.body || {})
     }`;
     const suspicious = detectSuspiciousPayload(inspectTarget);
@@ -319,10 +366,17 @@ export async function createServer() {
     next();
   });
 
+  // Prevent caching of sensitive authentication and admin API responses
+  app.use(['/api/auth', '/api/admin'], (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    next();
+  });
+
   // ---------- PUBLIC ROUTES ----------
 
   app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', mode: ENV.isProduction ? 'production' : 'development' });
+    res.json({ status: 'ok' });
   });
 
   app.get('/api/portfolio', (_req, res) => {
@@ -400,6 +454,8 @@ export async function createServer() {
     }
     res.setHeader('Content-Type', mime);
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.setHeader('Content-Disposition', `inline; filename="${path.basename(resolved)}"`);
     res.setHeader('Cache-Control', 'private, max-age=300');
     res.sendFile(resolved);
   });
@@ -491,8 +547,8 @@ export async function createServer() {
     });
   });
 
-  // One-time first-run admin setup (locks permanently once claimed or when ADMIN_PASSCODE env var is set)
-  app.post('/api/auth/setup', (req, res) => {
+  // One-time first-run admin setup (atomic transaction; locks permanently once claimed or when ADMIN_PASSCODE env var is set)
+  app.post('/api/auth/setup', requireTrustedOrigin, (req, res) => {
     const ip = getClientIp(req);
     const rate = authLimiter.check(`auth:${ip}`);
     if (!rate.allowed) {
@@ -502,8 +558,8 @@ export async function createServer() {
       return;
     }
 
-    if (isAdminConfigured()) {
-      logSecurityEvent('DUPLICATE_SETUP_ATTEMPT', 'high', ip, req.path, 'Attempted first-run setup after admin already configured');
+    if (ENV.adminPasscode) {
+      logSecurityEvent('DUPLICATE_SETUP_ATTEMPT', 'high', ip, req.path, 'Attempted setup while ADMIN_PASSCODE env override is active');
       res.status(403).json({ error: 'Le compte administrateur est déjà configuré.' });
       return;
     }
@@ -518,17 +574,36 @@ export async function createServer() {
 
     const { hash, salt } = hashPassword(password);
     const now = new Date().toISOString();
-    db.prepare(
-      `INSERT INTO admin_users (email, password_hash, password_salt, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?)`
-    ).run(email, hash, salt, now, now);
+
+    let created = false;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const existing = db.prepare('SELECT COUNT(*) as cnt FROM admin_users').get() as { cnt: number };
+      if (existing.cnt === 0) {
+        db.prepare(
+          `INSERT INTO admin_users (email, password_hash, password_salt, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?)`
+        ).run(email, hash, salt, now, now);
+        created = true;
+      }
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+
+    if (!created) {
+      logSecurityEvent('DUPLICATE_SETUP_ATTEMPT', 'high', ip, req.path, 'Attempted first-run setup after admin already configured');
+      res.status(403).json({ error: 'Le compte administrateur est déjà configuré.' });
+      return;
+    }
 
     const { sessionToken, csrfToken } = createSession(req, res, email);
     logSecurityEvent('ADMIN_SETUP_COMPLETED', 'info', ip, req.path, `Admin account claimed for ${email}`);
     res.status(201).json({ ok: true, email, csrfToken, sessionToken });
   });
 
-  app.post('/api/auth/login', (req, res) => {
+  app.post('/api/auth/login', requireTrustedOrigin, (req, res) => {
     const ip = getClientIp(req);
     const rate = authLimiter.check(`auth:${ip}`);
     if (!rate.allowed) {
@@ -608,12 +683,19 @@ export async function createServer() {
     });
   });
 
-  app.post('/api/auth/reset-confirm', (req, res) => {
+  app.post('/api/auth/reset-confirm', requireTrustedOrigin, (req, res) => {
     const ip = getClientIp(req);
     const rate = authLimiter.check(`reset-confirm:${ip}`);
     if (!rate.allowed) {
       res.setHeader('Retry-After', String(rate.retryAfterSec));
       res.status(429).json({ error: 'Trop de tentatives. Réessayez plus tard.' });
+      return;
+    }
+
+    if (ENV.adminPasscode) {
+      res.status(400).json({
+        error: 'Le mot de passe est défini via la variable serveur ADMIN_PASSCODE (modifiez-la dans Settings → Secrets).',
+      });
       return;
     }
 
@@ -626,33 +708,48 @@ export async function createServer() {
     }
 
     const tokenHash = sha256Hex(rawToken);
-    const resetRow = db
-      .prepare(
-        'SELECT id, user_email, expires_at, used_at FROM password_resets WHERE token_hash = ?'
-      )
-      .get(tokenHash) as
-      | { id: string; user_email: string; expires_at: number; used_at: string | null }
-      | undefined;
+    const { hash, salt } = hashPassword(newPassword);
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
 
-    if (!resetRow || resetRow.used_at !== null || resetRow.expires_at <= Date.now()) {
+    let rotated = false;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const resetRow = db
+        .prepare(
+          'SELECT id, user_email FROM password_resets WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?'
+        )
+        .get(tokenHash, nowMs) as { id: string; user_email: string } | undefined;
+
+      if (resetRow) {
+        const consume = db
+          .prepare('UPDATE password_resets SET used_at = ? WHERE id = ? AND used_at IS NULL AND expires_at > ?')
+          .run(nowIso, resetRow.id, nowMs);
+        if (consume.changes === 1) {
+          db.prepare('UPDATE admin_users SET password_hash = ?, password_salt = ?, updated_at = ? WHERE email = ?').run(
+            hash,
+            salt,
+            nowIso,
+            resetRow.user_email
+          );
+          // Revoke all existing sessions after password change
+          db.prepare('DELETE FROM sessions WHERE user_email = ?').run(resetRow.user_email);
+          rotated = true;
+        }
+      }
+      db.exec('COMMIT');
+    } catch (err) {
+      db.exec('ROLLBACK');
+      throw err;
+    }
+
+    if (!rotated) {
       logSecurityEvent('INVALID_OR_EXPIRED_RESET_TOKEN', 'warning', ip, req.path, 'Rejected expired/invalid password reset token');
       res.status(400).json({ error: 'Lien de réinitialisation invalide ou expiré (validité 15 min).' });
       return;
     }
 
-    const { hash, salt } = hashPassword(newPassword);
-    const now = new Date().toISOString();
-    db.prepare('UPDATE admin_users SET password_hash = ?, password_salt = ?, updated_at = ? WHERE email = ?').run(
-      hash,
-      salt,
-      now,
-      resetRow.user_email
-    );
-    db.prepare('UPDATE password_resets SET used_at = ? WHERE id = ?').run(now, resetRow.id);
-    // Revoke all existing sessions after password change
-    db.prepare('DELETE FROM sessions WHERE user_email = ?').run(resetRow.user_email);
     clearSessionCookie(req, res);
-
     logSecurityEvent('PASSWORD_RESET_COMPLETED', 'info', ip, req.path, 'Admin password rotated & active sessions revoked');
     res.json({ ok: true });
   });

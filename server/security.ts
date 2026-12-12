@@ -178,6 +178,29 @@ export function getClientIp(req: Request): string {
   return req.ip || req.socket.remoteAddress || 'unknown';
 }
 
+export function sanitizeRedirectHost(rawHost: string, appUrl: string): string | null {
+  if (appUrl) {
+    try {
+      const parsed = new URL(appUrl);
+      if (parsed.host) return parsed.host.toLowerCase();
+    } catch {
+      // Fall through to strict host validation
+    }
+  }
+  const candidate = rawHost.trim().toLowerCase();
+  if (!candidate || candidate.length > 253) return null;
+  if (!/^[a-z0-9.-]+(:\d{1,5})?$/.test(candidate) || candidate.includes('..')) {
+    return null;
+  }
+  return candidate;
+}
+
+export function normalizeRedirectPath(rawUrl: string): string {
+  if (typeof rawUrl !== 'string' || !rawUrl) return '/';
+  const cleaned = rawUrl.replace(/[\r\n]/g, '');
+  return `/${cleaned.replace(/^\/+/, '')}`;
+}
+
 export function parseCookies(cookieHeader?: string): Record<string, string> {
   const out: Record<string, string> = {};
   if (!cookieHeader) return out;
@@ -206,15 +229,41 @@ export class SlidingRateLimiter {
   private readonly buckets = new Map<string, RateEntry>();
   private readonly maxRequests: number;
   private readonly windowMs: number;
+  private readonly maxBuckets = 2000;
 
   constructor(maxRequests: number, windowMs: number) {
     this.maxRequests = maxRequests;
     this.windowMs = windowMs;
   }
 
+  private pruneExpired(cutoff: number): void {
+    for (const [k, v] of this.buckets.entries()) {
+      const active = v.timestamps.filter((t) => t > cutoff);
+      if (active.length === 0) {
+        this.buckets.delete(k);
+      } else {
+        v.timestamps = active;
+      }
+    }
+    if (this.buckets.size > this.maxBuckets) {
+      const overflow = this.buckets.size - this.maxBuckets;
+      let removed = 0;
+      for (const k of this.buckets.keys()) {
+        this.buckets.delete(k);
+        removed += 1;
+        if (removed >= overflow) break;
+      }
+    }
+  }
+
   check(key: string): { allowed: boolean; retryAfterSec: number; remaining: number } {
     const now = Date.now();
     const cutoff = now - this.windowMs;
+
+    if (this.buckets.size > 500) {
+      this.pruneExpired(cutoff);
+    }
+
     const entry = this.buckets.get(key) ?? { timestamps: [] };
     entry.timestamps = entry.timestamps.filter((t) => t > cutoff);
 

@@ -11,9 +11,16 @@ fs.mkdirSync(UPLOADS_DIR, { recursive: true, mode: 0o700 });
 
 export const db = new DatabaseSync(DB_PATH);
 
+try {
+  fs.chmodSync(DB_PATH, 0o600);
+} catch {
+  // Ignore on filesystems that do not support POSIX chmod
+}
+
 db.exec(`
   PRAGMA foreign_keys = ON;
   PRAGMA journal_mode = WAL;
+  PRAGMA busy_timeout = 5000;
 
   CREATE TABLE IF NOT EXISTS admin_users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
